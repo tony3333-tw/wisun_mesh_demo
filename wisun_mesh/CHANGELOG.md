@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.0.6 (in progress)
+- icmpv6: ICMPv6 decode (echo, RPL DIS/DIO/DAO/DAO-ACK with options).
+- icmpv6: checksum check; uses the last address of the RPL source routing header as the final destination.
+- Verified on all 27 reference frames (every checksum right): 9 tests, 29 in total.
+
 ## v0.0.5
 - lowpan: 6LoWPAN IPHC decode (contexts, multicast, NHC extension headers kept raw).
 - Verified on all 27 reference frames: DIO/DAO/DAO-ACK, ping request/reply.
