@@ -1,0 +1,191 @@
+# wisun_mesh_demo — Roadmap
+
+Erlang border router (BR) for a 6LoWPAN/RPL mesh.
+Erlang takes over the role of Contiki-NG's `border-router.native`
+and talks directly to a **slip-radio** node.
+
+> Draft plan. Versions up to v0.0.5 are done (see
+> `wisun_mesh/CHANGELOG.md`); later numbers are proposals.
+
+---
+
+## 1. Architecture
+
+```mermaid
+flowchart LR
+    subgraph Mesh["Mesh (Cooja now, real boards later)"]
+        N1["udp-client mote"]
+        N2["udp-client mote"]
+        SR["slip-radio mote<br/>(radio + CSMA only)"]
+        N1 -. 802.15.4 .- SR
+        N2 -. 802.15.4 .- SR
+        N1 -. 802.15.4 .- N2
+    end
+
+    subgraph Link["Serial link"]
+        T1["Cooja Serial Socket<br/>TCP :60001"]
+        T2["socat TCP ⇄ /dev/ttyACM0<br/>(nRF52840 / CC1352R1)"]
+    end
+
+    SR --> T1
+    SR -.-> T2
+
+    subgraph BR["wisun_mesh (Erlang BR)"]
+        direction TB
+        LK["slip_link ✅<br/>TCP link, ?M on connect"]
+        SC["slip_codec ✅<br/>SLIP framing"]
+        CMD["slip_cmd ✅<br/>!S !R ?M !M ?V !V"]
+        MAC["mac154 ✅<br/>802.15.4 frames"]
+        PA["pkt_attrs<br/>packetutils attributes"]
+        LP["lowpan ✅ decode<br/>IPHC (encode: todo)"]
+        IP["ipv6 / icmpv6 / udp"]
+        RPL["rpl_root<br/>DIO / DIS / DAO / DAO-ACK<br/>non-storing + SRH"]
+        APP["node registry<br/>UDP endpoints"]
+        LK --> SC --> CMD --> MAC --> LP --> IP
+        CMD --- PA
+        IP <--> RPL
+        IP <--> APP
+    end
+
+    T1 --> LK
+    T2 -.-> LK
+
+    APP --> MQ["MQTT<br/>mesh/rx · mesh/node · mesh/tx"]
+    MQ --> WEB["Yaws + htmx dashboard<br/>(topology view)"]
+```
+
+**Design choices**
+
+- **One transport for every setup.** Erlang only speaks TCP.
+  Cooja's Serial Socket is TCP already; for a real dongle,
+  `socat` turns `/dev/ttyACM0` into a TCP port.
+  No serial-port library is needed, and Cooja and real boards share
+  the same code path.
+- **No tun at first.** Erlang ends the UDP traffic itself
+  (like `lora_mesh`), so it needs no root rights and no Linux routing.
+  A tun interface is an optional later step.
+- **Erlang is the RPL root.** The stock `rpl-udp` client sends to the
+  root, so once Erlang is the root it can receive client data
+  with no changes to the mote firmware.
+- **`border-router.native` is the reference.** Each layer is tested
+  against captures (`br_cooja_ref.pcap`, 27 frames) of the native BR
+  in the same Cooja simulation.
+
+---
+
+## 2. Roadmap
+
+```mermaid
+flowchart TB
+    subgraph S0["Stage 0 · Wire and decode ✅"]
+        V001["v0.0.1 ✅<br/>rebar3 skeleton<br/>reference capture"]
+        V002["v0.0.2 ✅<br/>slip_codec + slip_cmd"]
+        V003["v0.0.3 ✅<br/>slip_link (TCP, ?M)<br/>Cooja sim without C BR"]
+        V004["v0.0.4 ✅<br/>mac154 frames"]
+        V005["v0.0.5 ✅<br/>lowpan IPHC decode"]
+        V001 --> V002 --> V003 --> V004 --> V005
+    end
+
+    subgraph S1["Stage 1 · Read and send packets"]
+        V006["v0.0.6<br/>ipv6 / icmpv6 / udp decode<br/>RPL message parse"]
+        V007["v0.0.7<br/>send path: IPHC encode,<br/>pkt_attrs, !S, !R tracking"]
+        V006 --> V007
+    end
+
+    subgraph S2["Stage 2 · Erlang becomes the root"]
+        V010["v0.1.0<br/>rpl_root: DIO out,<br/>DIS / DAO in, DAO-ACK"]
+        V011["v0.1.1<br/>UDP uplink<br/>from stock rpl-udp"]
+        V012["v0.1.2<br/>Downlink with SRH<br/>ping / UDP to any node"]
+        V010 --> V011 --> V012
+    end
+
+    subgraph S3["Stage 3 · Application"]
+        V020["v0.2.0<br/>node registry + MQTT"]
+        V021["v0.2.1<br/>Yaws + htmx dashboard<br/>live topology view"]
+        V020 --> V021
+    end
+
+    subgraph S4["Stage 4 · Real radios"]
+        V030["v0.3.0<br/>nRF52840 Dongles<br/>socat + sniffer check"]
+        V040["v0.4.0<br/>CC1352R1<br/>sub-GHz"]
+        V030 --> V040
+    end
+
+    subgraph S5["Stage 5 · Later"]
+        V05x["v0.5.x<br/>optional tun · LFE twin<br/>Wi-SUN study"]
+    end
+
+    V005 --> V006
+    V007 --> V010
+    V012 --> V020
+    V021 --> V030
+    V040 --> V05x
+```
+
+### Stage details
+
+| Version | Goal | Modules | Done when |
+|---|---|---|---|
+| v0.0.1 ✅ | Skeleton | rebar3 app, `br_cooja_ref.pcap` | — |
+| v0.0.2 ✅ | Wire protocol | `slip_codec`, `slip_cmd` | 10 tests on the capture |
+| v0.0.3 ✅ | Live link | `slip_link` (gen_server, `?M` on connect, reconnect), `sim/br_cooja.csc` | MAC `00:01:00:01:00:01:00:01` and RPL DIS from node 2 seen live |
+| v0.0.4 ✅ | Frames | `mac154` (802.15.4-2006, no security) | All 27 reference frames decode |
+| v0.0.5 ✅ | 6LoWPAN decode | `lowpan` (IPHC, contexts, multicast; NHC ext. headers kept raw) | DIO / DAO / DAO-ACK and ping request / reply decode |
+| v0.0.6 | Read every packet | `ipv6`, `icmpv6`, `udp`, RPL message parse (DIS, DIO, DAO, DAO-ACK options) | Every reference packet decodes to named fields; checksums verified |
+| v0.0.7 | Send path | `lowpan` encode, `pkt_attrs` (packetutils), `mac154` encode in use, `!S` / `!R` tracking | Erlang sends a link-local ping to node 2 in live Cooja and gets the reply |
+| v0.1.0 | Erlang is the RPL root | `rpl_root` (DIO with trickle timer, DIS reply, DAO → parent table, DAO-ACK) | Motes join and get a rank with Erlang instead of `border-router.native` |
+| v0.1.1 | Uplink | `br_udp` (port registry) | Stock `rpl-udp` client data reaches an Erlang process |
+| v0.1.2 | Downlink | SRH (RFC 6554) build | Erlang pings a multi-hop mote and gets a reply |
+| v0.2.0 | Application | `node_registry`, MQTT client | `mesh/rx`, `mesh/node`, `mesh/tx` work as in `lora_mesh` |
+| v0.2.1 | Dashboard | Yaws + htmx, talks to MQTT only | Topology tree in the browser, like Cooja's network view |
+| v0.3.0 | First real radios | `socat` setup script, docs | 3 dongles + 1 sniffer dongle; same tests as Cooja |
+| v0.4.0 | Sub-GHz | config only | Same as v0.3.0 on CC1352R1 |
+| v0.5.x | Later | tun (optional), LFE twin, Wi-SUN study | — |
+
+**Open items carried forward**
+
+- `!V` (set channel / PAN ID) is decoded since v0.0.2 but not yet sent
+  by `slip_link`; needed for real radios (v0.3.0).
+- NHC extension headers are kept raw in v0.0.5; RPL hop-by-hop option
+  (RPI) parsing belongs in v0.0.6.
+- Two changelogs: root `CHANGELOG.md` stops at v0.0.2,
+  `wisun_mesh/CHANGELOG.md` is current. Pick one later.
+
+---
+
+## 3. Test method
+
+```mermaid
+flowchart LR
+    SIM["Same Cooja .csc<br/>slip-radio + clients"]
+    SIM --> A["Run A:<br/>border-router.native<br/>-a 127.0.0.1 -p 60001"]
+    SIM --> B["Run B:<br/>wisun_mesh (Erlang)"]
+    A --> PA["capture A (.pcap)"]
+    B --> PB["capture B (.pcap)"]
+    PA --> CMP{"compare:<br/>handshake · DIO · DAO<br/>UDP payloads"}
+    PB --> CMP
+```
+
+- Each version adds tests that decode reference captures.
+- From v0.1.0 on, run A and run B use the same simulation, and the
+  motes must behave the same (join, rank, UDP data).
+
+---
+
+## 4. Out of scope for now
+
+- Link-layer security, EAPOL / RADIUS (Wi-SUN join)
+- 6LoWPAN fragmentation (keep payloads small)
+- TSCH (CSMA only, done inside slip-radio)
+- AMICCOM / partner hardware (its stack is closed; see the
+  `tunslip6` notes)
+
+---
+
+## 5. Hardware list (stage 4)
+
+| Item | Qty | Use |
+|---|---|---|
+| nRF52840 Dongle (PCA10059) | 4 | 1 slip-radio, 2 nodes, 1 sniffer |
+| CC1352R1 LaunchPad | 3 | Sub-GHz stage |
+| Raspberry Pi 4 | 1 | Runs the Erlang BR |
