@@ -17,9 +17,9 @@ flowchart LR
         N1["udp-client mote"]
         N2["udp-client mote"]
         SR["slip-radio mote<br/>(radio + CSMA only)"]
-        N1 -. 802.15.4 .- SR
-        N2 -. 802.15.4 .- SR
-        N1 -. 802.15.4 .- N2
+        N1 -.-|"802.15.4"| SR
+        N2 -.-|"802.15.4"| SR
+        N1 -.-|"802.15.4"| N2
     end
 
     subgraph Link["Serial link"]
