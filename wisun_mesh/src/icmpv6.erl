@@ -1,9 +1,11 @@
-%%% ICMPv6 (RFC 4443) decode, with RPL control messages (RFC 6550).
-%%% Input is the payload of a lowpan:packet() whose next_header is 58.
-%%% Decode only; the send path comes in v0.0.7.
+%%% ICMPv6 (RFC 4443) decode and encode, with RPL control messages
+%%% (RFC 6550). Input of decode/1 is the payload of a lowpan:packet()
+%%% whose next_header is 58; encode/3 gives that payload back.
 -module(icmpv6).
 
 -export([decode/1,
+         encode/1,
+         encode/3,
          checksum/3,
          checksum_ok/1,
          final_dst/1]).
@@ -198,6 +200,163 @@ parent(<<>>) ->
     undefined;
 parent(<<Addr:16/binary>>) ->
     Addr.
+
+%%% encode
+%%% Fields that decode/1 drops (reserved bits) are sent as zero.
+
+%% The message with its checksum worked out. Dst must be the final
+%% destination (the last address of a source route, see final_dst/1).
+-spec encode(<<_:128>>, <<_:128>>, msg()) -> binary().
+encode(Src, Dst, Msg) ->
+    <<Type, Code, 0:16, Rest/binary>> = Bin = encode(Msg),
+    <<Type, Code, (checksum(Src, Dst, Bin)):16, Rest/binary>>.
+
+%% The message with a zero checksum (the checksum field of Msg is ignored)
+-spec encode(msg()) -> binary().
+encode(#{type := Type, code := Code, kind := Kind, body := Body}) ->
+    <<Type, Code, 0:16, (enc_body(Kind, Body))/binary>>.
+
+enc_body(echo_request, #{id := Id, seq := Seq, data := Data}) ->
+    <<Id:16, Seq:16, Data/binary>>;
+enc_body(echo_reply, #{id := Id, seq := Seq, data := Data}) ->
+    <<Id:16, Seq:16, Data/binary>>;
+enc_body(dis, #{flags := Flags, options := Opts}) ->
+    <<Flags, 0, (enc_options(Opts))/binary>>;
+enc_body(dio,
+         #{instance := Instance,
+           version := Version,
+           rank := Rank,
+           grounded := G,
+           mop := MOP,
+           prf := Prf,
+           dtsn := DTSN,
+           flags := Flags,
+           dodag_id := DodagId,
+           options := Opts}) ->
+    <<Instance,
+      Version,
+      Rank:16,
+      (bit(G)):1,
+      0:1,
+      MOP:3,
+      Prf:3,
+      DTSN,
+      Flags,
+      0,
+      DodagId:16/binary,
+      (enc_options(Opts))/binary>>;
+enc_body(dao,
+         #{instance := Instance,
+           ack_req := K,
+           flags := Flags,
+           seq := Seq,
+           dodag_id := DodagId,
+           options := Opts}) ->
+    <<Instance,
+      (bit(K)):1,
+      (bit(DodagId =/= undefined)):1,
+      Flags:6,
+      0,
+      Seq,
+      (enc_dodag_id(DodagId))/binary,
+      (enc_options(Opts))/binary>>;
+enc_body(dao_ack,
+         #{instance := Instance,
+           seq := Seq,
+           status := Status,
+           dodag_id := DodagId,
+           options := Opts}) ->
+    <<Instance,
+      (bit(DodagId =/= undefined)):1,
+      0:7,
+      Seq,
+      Status,
+      (enc_dodag_id(DodagId))/binary,
+      (enc_options(Opts))/binary>>;
+enc_body(other, Body) ->
+    Body.
+
+enc_dodag_id(undefined) ->
+    <<>>;
+enc_dodag_id(<<_:16/binary>> = Id) ->
+    Id.
+
+enc_options(Opts) ->
+    << <<(enc_option(O))/binary>> || O <- Opts >>.
+
+enc_option(pad1) ->
+    <<0>>;
+enc_option({padn, N}) ->
+    <<1, N, 0:(N * 8)>>;
+enc_option({dodag_config,
+            #{auth := A,
+              pcs := PCS,
+              dio_int_doublings := Doublings,
+              dio_int_min := IntMin,
+              dio_redundancy := Redundancy,
+              max_rank_increase := MaxRankInc,
+              min_hop_rank_increase := MinHopRankInc,
+              ocp := OCP,
+              default_lifetime := DefLifetime,
+              lifetime_unit := LifetimeUnit}}) ->
+    tlv(4,
+        <<0:4,
+          (bit(A)):1,
+          PCS:3,
+          Doublings,
+          IntMin,
+          Redundancy,
+          MaxRankInc:16,
+          MinHopRankInc:16,
+          OCP:16,
+          0,
+          DefLifetime,
+          LifetimeUnit:16>>);
+enc_option({target, #{flags := Flags, prefix_len := PrefixLen, prefix := Prefix}}) ->
+    tlv(5, <<Flags, PrefixLen, Prefix/binary>>);
+enc_option({transit,
+            #{external := E,
+              flags := Flags,
+              path_control := PathControl,
+              path_seq := PathSeq,
+              path_lifetime := PathLifetime,
+              parent := Parent}}) ->
+    tlv(6,
+        <<(bit(E)):1,
+          Flags:7,
+          PathControl,
+          PathSeq,
+          PathLifetime,
+          (enc_dodag_id(Parent))/binary>>);
+enc_option({prefix_info,
+            #{prefix_len := PrefixLen,
+              on_link := L,
+              autonomous := A,
+              router_addr := R,
+              valid_lifetime := Valid,
+              preferred_lifetime := Preferred,
+              prefix := Prefix}}) ->
+    tlv(8,
+        <<PrefixLen,
+          (bit(L)):1,
+          (bit(A)):1,
+          (bit(R)):1,
+          0:5,
+          Valid:32,
+          Preferred:32,
+          0:32,
+          Prefix:16/binary>>);
+enc_option({Type, Value})
+  when is_integer(Type) ->
+    tlv(Type, Value).
+
+tlv(Type, Value) ->
+    <<Type, (byte_size(Value)), Value/binary>>.
+
+bit(true) ->
+    1;
+bit(false) ->
+    0.
 
 %%% checksum (RFC 4443 section 2.3, pseudo-header from RFC 8200 8.1)
 

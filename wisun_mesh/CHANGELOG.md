@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.1.0 (in progress)
+- icmpv6: encode/1, encode/3 (echo, DIS, DIO, DAO, DAO-ACK, all RPL options; checksum to the final destination).
+- rpl_srh: RPL source routing header encode/1 and hops/2, with the same choices as Contiki-NG's insert_srh_header().
+- Verified: the root DIO and the DAO-ACKs to nodes 2, 3, 4 built from scratch match the native BR; all 101 ICMPv6 messages and 65 routing headers in both captures re-encode byte for byte: 6 tests, 54 in total.
+
 ## v0.0.7 
 - lowpan: IPHC encode (encode/3, encode/4) with the same choices as Contiki-NG; extension header NHC and UDP NHC.
 - Verified: decode then encode gives the same bytes for all 155 frames in both captures (74 sent by the native BR, 81 by the nodes).
