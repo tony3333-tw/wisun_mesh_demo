@@ -1,5 +1,5 @@
-%%% 6LoWPAN IPHC (RFC 6282) decode, step 1:
-%%% IPHC header + extension header NHC. No fragments, no UDP NHC yet.
+%%% 6LoWPAN IPHC (RFC 6282) decode, step 2:
+%%% IPHC header, extension header NHC, UDP NHC. No fragments yet.
 -module(lowpan).
 
 -export([decode/3,
@@ -152,6 +152,15 @@ nhc(compressed, <<2#1110:4, EID:3, NH:1, R0/binary>>, Acc) ->
     {Next, R1} = inline_nh(NH, R0),
     <<Len, Data:Len/binary, R2/binary>> = R1,
     nhc(Next, R2, [{ext_name(EID), Data} | Acc]);
+nhc(compressed, <<2#11110:5, C:1, P:2, R0/binary>>, Acc) ->
+    %% UDP NHC (RFC 6282 section 4.3): rebuilt as a plain UDP header,
+    %% so the payload is a whole UDP datagram (see udp:decode/1)
+    {SrcPort, DstPort, R1} = udp_ports(P, R0),
+    {Csum, Data} = udp_checksum(C, R1),
+    Len = 8 + byte_size(Data),
+    {lists:reverse(Acc),
+     17,
+     <<SrcPort:16, DstPort:16, Len:16, Csum:16, Data/binary>>};
 nhc(Next, R, Acc)
   when is_integer(Next) ->
     {lists:reverse(Acc), Next, R}.
@@ -170,3 +179,21 @@ ext_name(7) ->
     ipv6;
 ext_name(N) ->
     {ext, N}.
+
+%%% UDP NHC fields
+
+udp_ports(0, <<Src:16, Dst:16, R/binary>>) ->
+    {Src, Dst, R};
+udp_ports(1, <<Src:16, Dst:8, R/binary>>) ->
+    {Src, 16#f000 + Dst, R};
+udp_ports(2, <<Src:8, Dst:16, R/binary>>) ->
+    {16#f000 + Src, Dst, R};
+udp_ports(3, <<Src:4, Dst:4, R/binary>>) ->
+    {16#f0b0 + Src, 16#f0b0 + Dst, R}.
+
+%% An elided checksum (C = 1) would have to be worked out from the
+%% upper layer; Contiki-NG never elides it, so it is not supported.
+udp_checksum(0, <<Csum:16, R/binary>>) ->
+    {Csum, R};
+udp_checksum(1, _R) ->
+    error(udp_checksum_elided).

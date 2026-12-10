@@ -1,9 +1,12 @@
 # Changelog
 
-## v0.0.6 (in progress)
+## v0.0.6
 - icmpv6: ICMPv6 decode (echo, RPL DIS/DIO/DAO/DAO-ACK with options).
 - icmpv6: checksum check; uses the last address of the RPL source routing header as the final destination.
-- Verified on all 27 reference frames (every checksum right): 9 tests, 29 in total.
+- lowpan: UDP NHC decode (all four port forms); the UDP header is rebuilt, so the payload is a whole UDP datagram.
+- udp: UDP decode and checksum check.
+- New capture test/captures/br_cooja_udp.pcap (sim/br_cooja_udp.csc: stock rpl-udp clients): 128 frames, 54 UDP datagrams, every checksum right.
+- 36 tests in total.
 
 ## v0.0.5
 - lowpan: 6LoWPAN IPHC decode (contexts, multicast, NHC extension headers kept raw).
