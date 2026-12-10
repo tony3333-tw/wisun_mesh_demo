@@ -94,7 +94,7 @@ flowchart TB
     end
 
     subgraph S2["Stage 2 · Erlang becomes the root"]
-        V010["v0.1.0<br/>rpl_root: DIO out,<br/>DIS / DAO in, DAO-ACK"]
+        V010["v0.1.0  ^|^<br/>rpl_root: DIO out,<br/>DIS / DAO in, DAO-ACK"]
         V011["v0.1.1<br/>UDP uplink<br/>from stock rpl-udp"]
         V012["v0.1.2<br/>Downlink with SRH<br/>ping / UDP to any node"]
         V010 --> V011 --> V012
