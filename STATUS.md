@@ -4,14 +4,15 @@ _Updated with every commit. Plan: [ROADMAP.md](ROADMAP.md) · Details: [wisun_me
 
 ## Now
 
-**v0.1.0 ✅: Erlang becomes the RPL root**
+**v0.1.1 (in progress): UDP from the nodes to Erlang, and replies back**
 
 | Part | State |
 |---|---|
-| v0.1.0a: `icmpv6` encode, `rpl_srh` | ✅ root DIO and DAO-ACKs byte for byte |
-| v0.1.0b: `rpl_root` (pure) | ✅ captured DAOs in, captured DAO-ACKs out |
-| v0.1.0c: `trickle`, `rpl_root_server`, `rpl_root_live` | ✅ 66 offline tests; live run in Cooja passed |
-| Live run (2026-12-10) | ✅ nodes 2, 3, 4 joined in ~50 s as a chain 1 ← 2 ← 3 ← 4; ping to node 4 over a 2-hop source route, checksum OK |
+| v0.1.1a: `udp:encode/5` | ✅ all 54 captured datagrams re-encode byte for byte |
+| v0.1.1b: `br_udp` (port registry), UDP open/close/send in `rpl_root_server` | 🔄 next |
+| v0.1.1c: `rpl_udp_live` (echo on port 5678, like Contiki's `udp-server`) | live run with `sim/br_cooja_udp.csc` |
+
+Done: **v0.1.0 ✅** (tag `v0.1.0`): Erlang is the RPL root. Live in Cooja on 2026-12-10, nodes 2, 3, 4 joined as a chain 1 ← 2 ← 3 ← 4, and a ping to node 4 over a 2-hop source route came back with a correct checksum.
 
 ## Works today
 
@@ -19,7 +20,7 @@ _Updated with every commit. Plan: [ROADMAP.md](ROADMAP.md) · Details: [wisun_me
 - Send packets byte-identical to Contiki-NG's native border router
 - Live link-local ping to node 2 in Cooja (`br_radio_live:ping().`)
 - Erlang RPL root in Cooja, replacing `border-router.native`: DIOs on trickle, DAO → parent table, DAO-ACK and ping by source route
-- 66 offline tests, 0 failures
+- 69 offline tests, 0 failures
 
 ## How to check
 
@@ -32,4 +33,4 @@ rebar3 shell                       # live, with Cooja running sim/br_cooja.csc
 
 ## Next
 
-1. v0.1.1: UDP uplink from stock `rpl-udp` clients (`sim/br_cooja_udp.csc`)
+1. v0.1.1b: `br_udp` port registry; UDP to an open port reaches its Erlang owner

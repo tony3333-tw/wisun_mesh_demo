@@ -91,6 +91,47 @@ ref_port_unreachable_test() ->
                    ip("fd00::204:4:4:4") => 17},
                  count(Back)).
 
+%% encode/5 builds the first UDP datagram of the capture byte for byte
+encode_first_test() ->
+    ?assertEqual(<<8765:16, 5678:16, 15:16, 16#5565:16, "hello 0">>,
+                 udp:encode(ip("fd00::202:2:2:2"),
+                            ip("fd00::201:1:1:1"),
+                            8765,
+                            5678,
+                            <<"hello 0">>)).
+
+%% A downlink reply (root -> node 4): decode gives the fields back,
+%% and the checksum is right for the final destination
+encode_round_trip_test() ->
+    Src = ip("fd00::201:1:1:1"),
+    Dst = ip("fd00::204:4:4:4"),
+    Bin = udp:encode(Src, Dst, 5678, 8765, <<"hello 7">>),
+    ?assertEqual({ok, #{src_port => 5678,
+                        dst_port => 8765,
+                        length => 15,
+                        checksum => udp:checksum(Src, Dst, Bin),
+                        data => <<"hello 7">>}},
+                 udp:decode(Bin)),
+    Packet = #{src => Src,
+               dst => Dst,
+               ext => [],
+               payload => Bin},
+    ?assert(udp:checksum_ok(Packet)).
+
+%% All 54 captured datagrams re-encode byte for byte
+ref_encode_test() ->
+    Up = udp_packets(ref_packets()),
+    ?assertEqual(54, length(Up)),
+    lists:foreach(
+      fun(#{src := Src, payload := Payload} = P) ->
+              {ok, #{src_port := S,
+                     dst_port := D,
+                     data := Data}} = udp:decode(Payload),
+              ?assertEqual(Payload,
+                           udp:encode(Src, icmpv6:final_dst(P), S, D, Data))
+      end,
+      Up).
+
 %%% helpers
 
 ports(Nhc) ->

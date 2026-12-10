@@ -1,9 +1,10 @@
-%%% UDP (RFC 768) decode and checksum.
+%%% UDP (RFC 768) decode, encode and checksum.
 %%% Input is the payload of a lowpan:packet() whose next_header is 17
 %%% (lowpan rebuilds the compressed UDP header into a plain one).
 -module(udp).
 
 -export([decode/1,
+         encode/5,
          checksum/3,
          checksum_ok/1]).
 
@@ -27,6 +28,16 @@ decode(<<SrcPort:16, DstPort:16, Len:16, Csum:16, Data/binary>>)
            data => Data}};
 decode(_Bin) ->
     {error, malformed}.
+
+%% A UDP datagram with its checksum, ready to be the payload of a
+%% lowpan:packet() with next_header 17.
+%% Dst must be the final destination, as for checksum/3.
+-spec encode(<<_:128>>, <<_:128>>, 0..16#ffff, 0..16#ffff, binary()) -> binary().
+encode(Src, Dst, SrcPort, DstPort, Data) ->
+    Len = 8 + byte_size(Data),
+    Zero = <<SrcPort:16, DstPort:16, Len:16, 0:16, Data/binary>>,
+    Csum = checksum(Src, Dst, Zero),
+    <<SrcPort:16, DstPort:16, Len:16, Csum:16, Data/binary>>.
 
 %% Checksum value for a UDP datagram, as if its checksum field were zero.
 %% Dst must be the final destination (icmpv6:final_dst/1).

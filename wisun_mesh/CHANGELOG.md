@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.1.1 (in progress)
+- udp: encode/5 (datagram with its checksum to the final destination).
+- Verified: all 54 captured uplink datagrams re-encode byte for byte; a root -> node 4 reply decodes back with a correct checksum: 3 tests, 69 in total.
+
 ## v0.1.0
 - icmpv6: encode/1, encode/3 (echo, DIS, DIO, DAO, DAO-ACK, all RPL options; checksum to the final destination).
 - rpl_srh: RPL source routing header encode/1 and hops/2, with the same choices as Contiki-NG's insert_srh_header().
