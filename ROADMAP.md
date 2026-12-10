@@ -4,7 +4,7 @@ Erlang border router (BR) for a 6LoWPAN/RPL mesh.
 Erlang takes over the role of Contiki-NG's `border-router.native`
 and talks directly to a **slip-radio** node.
 
-> Draft plan. Versions up to v0.0.7 are done (see
+> Draft plan. Versions up to v0.1.0 are done (see
 > `wisun_mesh/CHANGELOG.md`); later numbers are proposals.
 
 ---
@@ -94,7 +94,7 @@ flowchart TB
     end
 
     subgraph S2["Stage 2 · Erlang becomes the root"]
-        V010["v0.1.0  ^|^<br/>rpl_root: DIO out,<br/>DIS / DAO in, DAO-ACK"]
+        V010["v0.1.0 ✅<br/>rpl_root: DIO out,<br/>DIS / DAO in, DAO-ACK"]
         V011["v0.1.1<br/>UDP uplink<br/>from stock rpl-udp"]
         V012["v0.1.2<br/>Downlink with SRH<br/>ping / UDP to any node"]
         V010 --> V011 --> V012
@@ -134,7 +134,7 @@ flowchart TB
 | v0.0.5 ✅ | 6LoWPAN decode | `lowpan` (IPHC, contexts, multicast; NHC ext. headers kept raw) | DIO / DAO / DAO-ACK and ping request / reply decode |
 | v0.0.6 ✅ | Read every packet | `icmpv6` (echo, RPL DIS / DIO / DAO / DAO-ACK and options, checksum via SRH final destination), `udp`, UDP NHC in `lowpan`, `sim/br_cooja_udp.csc` + `br_cooja_udp.pcap` | All 27 + 128 reference frames decode, every checksum right; 36 tests |
 | v0.0.7 ✅ | Send path | `lowpan` encode (same choices as Contiki-NG), `br_tx` (802.15.4 frame + `!S` with attributes), `br_radio` (gen_server: session ids, `!R` matching, rx decode), `br_radio_live` | All 155 captured frames and all 74 `!S` commands rebuilt byte for byte; live link-local ping to node 2 in Cooja answered; 48 tests |
-| v0.1.0 | Erlang is the RPL root | `rpl_root` (DIO with trickle timer, DIS reply, DAO → parent table, DAO-ACK) | Motes join and get a rank with Erlang instead of `border-router.native` |
+| v0.1.0 ✅ | Erlang is the RPL root | `rpl_root` (DIO with trickle timer, DIS reply, DAO → parent table, DAO-ACK) | Motes join and get a rank with Erlang instead of `border-router.native` |
 | v0.1.1 | Uplink | `br_udp` (port registry) | Stock `rpl-udp` client data reaches an Erlang process |
 | v0.1.2 | Downlink | SRH (RFC 6554) build | Erlang pings a multi-hop mote and gets a reply |
 | v0.2.0 | Application | `node_registry`, MQTT client | `mesh/rx`, `mesh/node`, `mesh/tx` work as in `lora_mesh` |
