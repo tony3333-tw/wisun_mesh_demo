@@ -2,7 +2,9 @@
 
 ## v0.0.7 (in progress)
 - lowpan: IPHC encode (encode/3, encode/4) with the same choices as Contiki-NG; extension header NHC and UDP NHC.
-- Verified: decode then encode gives the same bytes for all 155 frames in both captures (74 sent by the native BR, 81 by the nodes): 6 tests, 42 in total.
+- Verified: decode then encode gives the same bytes for all 155 frames in both captures (74 sent by the native BR, 81 by the nodes).
+- br_tx: IPv6 packet -> 802.15.4 frame -> slip-radio "!S" command (attributes, session id, sequence number), as the native BR does it.
+- Verified: all 74 "!S" commands in both captures rebuilt byte for byte: 11 tests, 47 in total.
 
 ## v0.0.6
 - icmpv6: ICMPv6 decode (echo, RPL DIS/DIO/DAO/DAO-ACK with options).
