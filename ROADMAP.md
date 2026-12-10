@@ -4,7 +4,7 @@ Erlang border router (BR) for a 6LoWPAN/RPL mesh.
 Erlang takes over the role of Contiki-NG's `border-router.native`
 and talks directly to a **slip-radio** node.
 
-> Draft plan. Versions up to v0.0.6 are done (see
+> Draft plan. Versions up to v0.0.7 are done (see
 > `wisun_mesh/CHANGELOG.md`); later numbers are proposals.
 
 ---
@@ -36,8 +36,8 @@ flowchart LR
         SC["slip_codec ✅<br/>SLIP framing"]
         CMD["slip_cmd ✅<br/>!S !R ?M !M ?V !V"]
         MAC["mac154 ✅<br/>802.15.4 frames"]
-        PA["pkt_attrs<br/>packetutils attributes"]
-        LP["lowpan ✅ decode<br/>IPHC + UDP NHC (encode: todo)"]
+        PA["br_tx ✅ · br_radio ✅<br/>!S attributes, session id,<br/>!R matching"]
+        LP["lowpan ✅ decode + encode<br/>IPHC + UDP NHC"]
         IP["icmpv6 ✅ · udp ✅<br/>decode + checksum"]
         RPL["rpl_root<br/>DIO / DIS / DAO / DAO-ACK<br/>non-storing + SRH"]
         APP["node registry<br/>UDP endpoints"]
@@ -89,7 +89,7 @@ flowchart TB
 
     subgraph S1["Stage 1 · Read and send packets"]
         V006["v0.0.6 ✅<br/>icmpv6 + udp decode<br/>UDP NHC, UDP capture"]
-        V007["v0.0.7<br/>send path: IPHC encode,<br/>pkt_attrs, !S, !R tracking"]
+        V007["v0.0.7 ✅<br/>send path: IPHC encode,<br/>br_tx, br_radio, live ping"]
         V006 --> V007
     end
 
@@ -133,7 +133,7 @@ flowchart TB
 | v0.0.4 ✅ | Frames | `mac154` (802.15.4-2006, no security) | All 27 reference frames decode |
 | v0.0.5 ✅ | 6LoWPAN decode | `lowpan` (IPHC, contexts, multicast; NHC ext. headers kept raw) | DIO / DAO / DAO-ACK and ping request / reply decode |
 | v0.0.6 ✅ | Read every packet | `icmpv6` (echo, RPL DIS / DIO / DAO / DAO-ACK and options, checksum via SRH final destination), `udp`, UDP NHC in `lowpan`, `sim/br_cooja_udp.csc` + `br_cooja_udp.pcap` | All 27 + 128 reference frames decode, every checksum right; 36 tests |
-| v0.0.7 | Send path | `lowpan` encode, `pkt_attrs` (packetutils), `mac154` encode in use, `!S` / `!R` tracking | Erlang sends a link-local ping to node 2 in live Cooja and gets the reply |
+| v0.0.7 ✅ | Send path | `lowpan` encode (same choices as Contiki-NG), `br_tx` (802.15.4 frame + `!S` with attributes), `br_radio` (gen_server: session ids, `!R` matching, rx decode), `br_radio_live` | All 155 captured frames and all 74 `!S` commands rebuilt byte for byte; live link-local ping to node 2 in Cooja answered; 48 tests |
 | v0.1.0 | Erlang is the RPL root | `rpl_root` (DIO with trickle timer, DIS reply, DAO → parent table, DAO-ACK) | Motes join and get a rank with Erlang instead of `border-router.native` |
 | v0.1.1 | Uplink | `br_udp` (port registry) | Stock `rpl-udp` client data reaches an Erlang process |
 | v0.1.2 | Downlink | SRH (RFC 6554) build | Erlang pings a multi-hop mote and gets a reply |
@@ -150,7 +150,7 @@ flowchart TB
 - NHC extension headers are still kept raw; the RPL hop-by-hop
   option (RPI) gets parsed when `rpl_root` needs it (v0.1.0).
 - The one's-complement checksum helper is in both `icmpv6` and `udp`;
-  move it to a shared module (e.g. with IPHC encode in v0.0.7).
+  move it to a shared module when a third user (e.g. `rpl_root`) needs it.
 - Two changelogs: root `CHANGELOG.md` stops at v0.0.2,
   `wisun_mesh/CHANGELOG.md` is current. Pick one later.
 

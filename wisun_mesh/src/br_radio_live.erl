@@ -30,7 +30,7 @@ ping(Host, Port, DstStr) ->
 ping_with(R, Dst) ->
     case wait_mac(R, ?WAIT_MAC_MS) of
         undefined ->
-            io:format("no MAC from the radio (is Cooja running on that port?)~n"),
+            io:format("no MAC from the radio (is the Cooja simulation started?)~n"),
             {error, no_mac};
         {long, Mac} = BrMac ->
             io:format("radio MAC ~s~n", [hex(Mac)]),
