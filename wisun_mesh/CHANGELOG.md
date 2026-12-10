@@ -6,6 +6,10 @@
 - Verified: the root DIO and the DAO-ACKs to nodes 2, 3, 4 built from scratch match the native BR; all 101 ICMPv6 messages and 65 routing headers in both captures re-encode byte for byte: 6 tests, 54 in total.
 - rpl_root: RPL root as pure functions (new/1, dio_packet/1, handle/2, route/2): DAO -> parent table + DAO-ACK by source route, No-Path DAO, multicast DIS -> reset_trickle, unicast DIS -> DIO.
 - Verified: fed the captured DAOs, rpl_root returns exactly the captured DAO-ACKs, and its DIO equals the captured root DIOs, on both captures: 7 tests, 61 in total.
+- trickle: RFC 6206 timer as pure functions (new/2, interval/1, fire_at/2, next/1, reset/1); Imin 2^12 ms, 8 doublings, like Contiki-NG's RPL defaults.
+- rpl_root_server: gen_server that runs br_radio + rpl_root + trickle: asks the MAC, sends DIOs on the trickle timer, answers DIS and DAO, parents/1, ping/2,3 by source route.
+- rpl_root_live: run/0 for the Cooja check: waits for nodes 2, 3, 4 in the parent table, then pings node 4.
+- Verified offline: a fake slip-radio over TCP sees the MAC request, the DIO, the DAO-ACK and the echo request; the echo reply comes back with a correct checksum. 5 tests, 66 in total 0 failures.
 
 ## v0.0.7 
 - lowpan: IPHC encode (encode/3, encode/4) with the same choices as Contiki-NG; extension header NHC and UDP NHC.
