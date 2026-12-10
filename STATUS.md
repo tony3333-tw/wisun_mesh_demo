@@ -33,4 +33,3 @@ rebar3 shell                       # live, with Cooja running sim/br_cooja.csc
 ## Next
 
 1. v0.1.1: UDP uplink from stock `rpl-udp` clients (`sim/br_cooja_udp.csc`)
-2. Housekeeping: fold the root `CHANGELOG.md` (stops at v0.0.2) into `wisun_mesh/CHANGELOG.md`

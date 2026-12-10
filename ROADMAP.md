@@ -151,8 +151,6 @@ flowchart TB
   option (RPI) gets parsed when `rpl_root` needs it (v0.1.0).
 - The one's-complement checksum helper is in both `icmpv6` and `udp`;
   move it to a shared module when a third user (e.g. `rpl_root`) needs it.
-- Two changelogs: root `CHANGELOG.md` stops at v0.0.2,
-  `wisun_mesh/CHANGELOG.md` is current. Pick one later.
 
 ---
 
