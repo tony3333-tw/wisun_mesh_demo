@@ -4,7 +4,7 @@ Erlang border router (BR) for a 6LoWPAN/RPL mesh.
 Erlang takes over the role of Contiki-NG's `border-router.native`
 and talks directly to a **slip-radio** node.
 
-> Draft plan. Versions up to v0.2.0 are done (see
+> Draft plan. Versions up to v0.2.1 are done (see
 > `wisun_mesh/CHANGELOG.md`); later numbers are proposals.
 
 ---
@@ -103,10 +103,11 @@ flowchart TB
 
     subgraph S3["Stage 3 · Application"]
         V020["v0.2.0 ✅<br/>node registry + MQTT"]
-        V021["v0.2.1<br/>prefix wisun/<br/>wisun_store: MQTT → Mnesia"]
+        V021["v0.2.1 ✅<br/>prefix wisun/<br/>wisun_store: MQTT → Mnesia"]
         V022["v0.2.2<br/>Yaws :18000 + htmx<br/>nodes, messages, send"]
         V023["v0.2.3<br/>topology view"]
-        V020 --> V021 --> V022 --> V023
+        V024["v0.2.4<br/>daemons: OTP releases<br/>wisun_mesh, wisun_store"]
+        V020 --> V021 --> V022 --> V023 --> V024
     end
 
     subgraph S4["Stage 4 · Real radios"]
@@ -122,7 +123,7 @@ flowchart TB
     V005 --> V006
     V007 --> V010
     V012 --> V020
-    V023 --> V030
+    V024 --> V030
     V040 --> V05x
 ```
 
@@ -141,9 +142,10 @@ flowchart TB
 | v0.1.1 ✅ | Uplink | `br_udp` (port registry) | Stock `rpl-udp` client data reaches an Erlang process: live, 15 "hello N" from nodes 2, 3, 4 reached `rpl_udp_live` and were echoed back; 73 tests |
 | v0.1.2 ✅ | Root hardening | route lifetimes (`rpl_root:expire/2`), restart recovery (multicast DIS, DODAG version bump) | Routes of silent nodes expire; after an Erlang restart the nodes are back within about 30 s. (The old v0.1.2 goal, downlink by SRH to a multi-hop node, was met live in v0.1.0 and v0.1.1.) Live: restart, all 3 nodes back in 31 s; mote 4 out of range, route gone 3 minutes after its last DAO; 85 tests |
 | v0.2.0 ✅ | Application | `node_registry`, MQTT client (`wisun_mqtt`, emqtt) | `mesh/rx`, `mesh/node`, `mesh/tx` work as in `lora_mesh`: live with Cooja and Mosquitto, 3 nodes with hops 1, 2, 3, `hello N` on `mesh/rx`, `mesh/tx` answered on the motes; 99 tests |
-| v0.2.1 | Store | MQTT prefix `wisun/`; `wisun_store` on a second Erlang node: subscribes `wisun/#`, writes Mnesia (`wisun_node`, `wisun_rx` one row per message, last 15 000 in total, `wisun_status`) | Live data from Cooja ends up in Mnesia; wisun_mesh itself is unchanged apart from the prefix |
+| v0.2.1 ✅ | Store | MQTT prefix `wisun/`; `wisun_store` on a second Erlang node: subscribes `wisun/#`, writes Mnesia (`wisun_node`, `wisun_rx` one row per message, last 15 000 in total, `wisun_status`) | Live data from Cooja ends up in Mnesia; wisun_mesh itself is unchanged apart from the prefix. Live: all 3 nodes from the retained `wisun/node`, messages newest first, 178 messages back from disk after a restart; 99 + 5 tests |
 | v0.2.2 | Web | standalone Yaws 2.2.0 on port 18000, `.yaws` pages + htmx, reading Mnesia; sending through `wisun/tx` | Node table, latest messages, a send form |
 | v0.2.3 | Topology | tree view in the browser | Like Cooja's network view |
+| v0.2.4 | Daemons | supervisors, `sys.config`, `rebar3 release` for wisun_mesh and wisun_store (its shape follows how Yaws reaches Mnesia in v0.2.2) | `bin/wisun_mesh daemon` and `bin/wisun_store daemon` start by themselves, restart on a crash, and keep running without a terminal |
 | v0.3.0 | First real radios | `socat` setup script, docs | 3 dongles + 1 sniffer dongle; same tests as Cooja |
 | v0.4.0 | Sub-GHz | config only | Same as v0.3.0 on CC1352R1 |
 | v0.5.x | Later | tun (optional), LFE twin, Wi-SUN study | — |

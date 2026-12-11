@@ -4,13 +4,14 @@ _Updated with every commit. Plan: [ROADMAP.md](ROADMAP.md) · Details: [wisun_me
 
 ## Now
 
-**v0.2.1 (in progress): MQTT prefix `wisun/`, store in Mnesia**
+**v0.2.1 ✅: MQTT prefix `wisun/`, store in Mnesia**
 
 | Part | State |
 |---|---|
 | v0.2.1a: MQTT prefix `mesh/` → `wisun/` (wisun_mesh and `lora_mesh` share one broker) | ✅ default prefix and comments; tests unchanged in number |
 | v0.2.1b: `wisun_store` (second Erlang node): `wisun/#` → Mnesia (`wisun_node`, `wisun_rx` last 15 000, `wisun_status`) | ✅ new app `wisun_store/`; 5 tests with `ram_copies`: node rows, rx rows newest first, trimming, status, ignored topics |
-| v0.2.1c: live: Cooja → wisun_mesh → Mosquitto → wisun_store → Mnesia | 🔄 next |
+| v0.2.1c: live: Cooja → wisun_mesh → Mosquitto → wisun_store → Mnesia | ✅ live run passed |
+| Live run (2026-12-12, `sim/br_cooja_udp.csc`, `wisun_store@ada`) | ✅ wisun_store started 4 minutes after wisun_mesh and still had all 3 nodes at once (retained `wisun/node`), hops 1, 2, 3; `rx(6)` newest first from all three; 50 messages stored; after `stop()` and a new shell, `count()` gave 178 right after `start()`: the messages came back from `mnesia_data/` |
 
 Done before: **v0.2.0 ✅** (tag `v0.2.0`): node registry + MQTT; live with Cooja and Mosquitto, nodes with hops 1, 2, 3, `hello N` received, sends answered on the motes. **v0.1.2 ✅** (tag `v0.1.2`): root hardening; live, nodes back 31 s after a root restart, and a node out of range left the table 3 minutes after its last DAO. **v0.1.1 ✅** (tag `v0.1.1`): UDP both ways. **v0.1.0 ✅** (tag `v0.1.0`): Erlang is the RPL root.
 
@@ -24,7 +25,7 @@ Done before: **v0.2.0 ✅** (tag `v0.2.0`): node registry + MQTT; live with Cooj
 - Routes expire when a node stops refreshing its DAO; live, a node moved out of range left the table 3 minutes after its last DAO
 - After a restart the root asks first (multicast DIS), listens 10 s, and moves to a new DODAG version if the nodes still hold the old one; live, all 3 nodes were back in 31 s
 - MQTT, as in `lora_mesh` but under `wisun/`: `wisun/node/<addr>` (retained, with hops), `wisun/rx/<addr>`, `wisun/tx` and `wisun/status`; live with Cooja and Mosquitto (`wisun_mqtt_live:start().`)
-- `wisun_store`, a separate app: `wisun/#` → Mnesia on its own named node (offline so far)
+- `wisun_store`, a separate app: `wisun/#` → Mnesia (`disc_copies`) on its own named node; live, it keeps nodes and messages across a restart (`wisun_store_live:start().`)
 - 99 offline tests in `wisun_mesh` and 5 in `wisun_store`, 0 failures
 
 ## How to check
@@ -40,10 +41,16 @@ rebar3 shell                       # live, with Cooja running sim/br_cooja.csc
 1> wisun_mqtt_live:start().        # with sim/br_cooja_udp.csc and Mosquitto: MQTT
 ```
 
+```bash
+cd wisun_store
+rebar3 shell --sname wisun_store   # a named node: Mnesia on disk in mnesia_data/
+1> wisun_store_live:start().       # then nodes(), rx(10), count(), stop()
+```
+
 Watch MQTT with `mosquitto_sub -h localhost -t 'wisun/#' -v`; send with
 `mosquitto_pub -h localhost -t wisun/tx -m '{"to":"fd00::204:4:4:4","text":"hi"}'`.
 
 ## Next
 
-1. v0.2.1c: live run of `wisun_store` next to `wisun_mqtt_live`, then tag v0.2.1
-2. v0.2.2: your Yaws 2.2.0 on port 18000 reading Mnesia
+1. v0.2.2: your Yaws 2.2.0 on port 18000 reading Mnesia; first decide how Yaws reaches it (load wisun_store into Yaws, or a separate Yaws node joining Mnesia)
+2. v0.2.3: topology view, then v0.2.4: wisun_mesh and wisun_store as daemons (OTP releases)
