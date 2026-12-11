@@ -124,7 +124,92 @@ lifetime_options_test() ->
     ?assertEqual(rpl_root:dio_packet(rpl_root:new(?BR)),
                  rpl_root:dio_packet(rpl_root:new(?BR, #{}))).
 
+%% Lollipop counters as in Contiki-NG (RFC 6550 7.2)
+lollipop_test() ->
+    ?assertEqual(241, rpl_root:lollipop_inc(240)),
+    ?assertEqual(0, rpl_root:lollipop_inc(255)),
+    ?assertEqual(6, rpl_root:lollipop_inc(5)),
+    ?assertEqual(0, rpl_root:lollipop_inc(127)),
+    ?assert(rpl_root:lollipop_greater(241, 240)),
+    ?assertNot(rpl_root:lollipop_greater(240, 241)),
+    ?assertNot(rpl_root:lollipop_greater(240, 240)),
+    %% after the init region comes the circular one
+    ?assert(rpl_root:lollipop_greater(0, 255)),
+    ?assertNot(rpl_root:lollipop_greater(255, 0)),
+    ?assert(rpl_root:lollipop_greater(3, 125)).
+
+%% The multicast DIS a starting root sends
+dis_packet_test() ->
+    Dis = rpl_root:dis_packet(rpl_root:new(?BR)),
+    ?assertEqual(ll(1), maps:get(src, Dis)),
+    ?assertEqual(ip("ff02::1a"), maps:get(dst, Dis)),
+    ?assertEqual(dis, kind(Dis)),
+    ?assert(icmpv6:checksum_ok(Dis)).
+
+%% Nothing heard while listening (a new network): version 240, the
+%% same DIO as before
+start_fresh_test() ->
+    St0 = rpl_root:new(?BR),
+    St = rpl_root:start(rpl_root:listen(St0)),
+    ?assertEqual(rpl_root:dio_packet(St0), rpl_root:dio_packet(St)).
+
+%% Nodes still on our version (or a newer one): the next version
+start_after_restart_test() ->
+    ?assertEqual(241, version_after([240])),
+    ?assertEqual(246, version_after([245])),
+    ?assertEqual(0, version_after([255])),
+    %% the newest one heard counts
+    ?assertEqual(243, version_after([240, 242, 241])),
+    %% nodes on an older version repair from our DIO: no change
+    ?assertEqual(240, version_after([239])),
+    %% another DODAG is not ours
+    St = rpl_root:listen(rpl_root:new(?BR)),
+    {[], St1} = rpl_root:handle(node_dio(242, n(9)), St),
+    ?assertEqual(240, dio_version(rpl_root:start(St1))).
+
+%% While listening a DIS gets no answer; after start/1 it does
+listen_dis_test() ->
+    St = rpl_root:listen(rpl_root:new(?BR)),
+    ?assertEqual({[], St}, rpl_root:handle(dis(ll(2), ip("ff02::1a")), St)),
+    ?assertMatch({[reset_trickle], _},
+                 rpl_root:handle(dis(ll(2), ip("ff02::1a")), rpl_root:start(St))),
+    %% DIOs heard after start are ignored
+    St2 = rpl_root:start(St),
+    ?assertEqual({[], St2}, rpl_root:handle(node_dio(250, n(1)), St2)).
+
 %%% helpers
+
+version_after(Versions) ->
+    St = lists:foldl(fun(V, Acc) ->
+                             {[], Acc1} = rpl_root:handle(node_dio(V, n(1)), Acc),
+                             Acc1
+                     end,
+                     rpl_root:listen(rpl_root:new(?BR)),
+                     Versions),
+    dio_version(rpl_root:start(St)).
+
+dio_version(St) ->
+    {ok, #{body := #{version := V}}} =
+        icmpv6:decode(maps:get(payload, rpl_root:dio_packet(St))),
+    V.
+
+%% a DIO from node 2 (rank 256) for DODAG Id
+node_dio(Version, Id) ->
+    Msg = #{type => 155,
+            code => 1,
+            checksum => 0,
+            kind => dio,
+            body => #{instance => 0,
+                      version => Version,
+                      rank => 256,
+                      grounded => false,
+                      mop => 1,
+                      prf => 0,
+                      dtsn => 240,
+                      flags => 0,
+                      dodag_id => Id,
+                      options => []}},
+    packet(ll(2), ip("ff02::1a"), icmpv6:encode(ll(2), ip("ff02::1a"), Msg)).
 
 feed(Packets, St0) ->
     lists:foldl(fun(P, {Sent, St}) ->

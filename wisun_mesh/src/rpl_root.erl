@@ -2,6 +2,8 @@
 %%% value: no process, no timer, no radio. rpl_root's caller sends the
 %%% packets it returns, runs the trickle timer (v0.1.0c) and passes the
 %%% time in (NowMs, milliseconds) for route lifetimes (v0.1.2a).
+%%% After a restart, listen/1 + dis_packet/1 + start/1 bring the nodes
+%%% that are still in the DODAG back with a new version (v0.1.2b).
 %%% Values and choices follow Contiki-NG's native border router, as
 %%% seen in test/captures/br_cooja_ref.pcap.
 -module(rpl_root).
@@ -12,6 +14,11 @@
          handle/2,
          handle/3,
          expire/2,
+         listen/1,
+         dis_packet/1,
+         start/1,
+         lollipop_inc/1,
+         lollipop_greater/2,
          route/2,
          parents/1,
          dodag_id/1]).
@@ -23,6 +30,10 @@
 -define(PREFIX, <<16#fd00:16, 0:48>>).
 -define(MAX_DEPTH, 64).
 -define(INFINITE_LIFETIME, 16#ff).
+%% lollipop counters (RFC 6550 7.2), as in Contiki-NG's rpl-types.h
+-define(LOLLIPOP_CIRCULAR, 127).
+-define(LOLLIPOP_WINDOW, 16).
+-define(LOLLIPOP_INIT, 240).
 
 -type addr() :: <<_:128>>.
 
@@ -35,7 +46,9 @@
                    options := [icmpv6:rpl_option()],
                    lifetime_unit := 1..16#ffff,
                    parents := #{addr() => addr()},
-                   expires := #{addr() => integer() | infinity}}.
+                   expires := #{addr() => integer() | infinity},
+                   listening := boolean(),
+                   heard := undefined | byte()}.
 
 -type action() :: {send, lowpan:packet()}
                 | reset_trickle.
@@ -82,7 +95,9 @@ new({long, Mac}, Opts) ->
                      prefix => <<?PREFIX/binary, 0:64>>}}],
       lifetime_unit => Unit,
       parents => #{},
-      expires => #{}}.
+      expires => #{},
+      listening => false,
+      heard => undefined}.
 
 -spec dodag_id(state()) -> addr().
 dodag_id(#{dodag_id := Id}) ->
@@ -98,6 +113,64 @@ parents(#{parents := Parents}) ->
 dio_packet(St) ->
     dio_to(?ALL_RPL_NODES, St).
 
+%% Before advertising: a restarted root first asks (dis_packet/1) and
+%% listens. While listening it does not answer DIS, and it notes the
+%% highest version of our DODAG it hears in the nodes' DIOs.
+-spec listen(state()) -> state().
+listen(St) ->
+    St#{listening := true, heard := undefined}.
+
+%% Multicast DIS from the root's link-local address to ff02::1a: nodes
+%% that are in a DODAG answer with a DIO (Contiki-NG resets its trickle
+%% timer, rpl_process_dis)
+-spec dis_packet(state()) -> lowpan:packet().
+dis_packet(#{link_local := Src}) ->
+    Msg = #{type => 155,
+            code => 0,
+            checksum => 0,
+            kind => dis,
+            body => #{flags => 0, options => []}},
+    packet(Src, ?ALL_RPL_NODES, [], icmpv6:encode(Src, ?ALL_RPL_NODES, Msg)).
+
+%% End of listening. If the nodes are on our version or a newer one,
+%% they still hold the DODAG from before the restart: move to the next
+%% version (a global repair, as Contiki-NG's rpl_global_repair) so that
+%% every node rejoins and sends a fresh DAO. If nothing was heard (a
+%% new network) or the nodes are older, the version stays.
+-spec start(state()) -> state().
+start(#{heard := undefined} = St) ->
+    St#{listening := false};
+start(#{heard := Heard, version := Ours} = St) ->
+    case lollipop_greater(Ours, Heard) of
+        true ->
+            St#{listening := false, heard := undefined};
+        false ->
+            Base = case lollipop_greater(Heard, Ours) of
+                       true ->
+                           Heard;
+                       false ->
+                           Ours
+                   end,
+            St#{listening := false,
+                heard := undefined,
+                version := lollipop_inc(Base),
+                dtsn := ?LOLLIPOP_INIT}
+    end.
+
+-spec lollipop_inc(byte()) -> byte().
+lollipop_inc(V) when V > ?LOLLIPOP_CIRCULAR ->
+    (V + 1) band 16#ff;
+lollipop_inc(V) ->
+    (V + 1) band ?LOLLIPOP_CIRCULAR.
+
+%% A newer than B (Contiki-NG's rpl_lollipop_greater_than)
+-spec lollipop_greater(byte(), byte()) -> boolean().
+lollipop_greater(A, B) when A > ?LOLLIPOP_CIRCULAR, B =< ?LOLLIPOP_CIRCULAR ->
+    (256 + B - A) > ?LOLLIPOP_WINDOW;
+lollipop_greater(A, B) ->
+    (A > B andalso A - B < ?LOLLIPOP_WINDOW)
+        orelse (A < B andalso B - A > (?LOLLIPOP_CIRCULAR + 1 - ?LOLLIPOP_WINDOW)).
+
 %% One received packet in, actions out (at time 0, for tests)
 -spec handle(lowpan:packet(), state()) -> {[action()], state()}.
 handle(Packet, St) ->
@@ -109,6 +182,8 @@ handle(#{next_header := 58, payload := Payload} = Packet, NowMs, St) ->
     case icmpv6:decode(Payload) of
         {ok, #{kind := dis}} ->
             handle_dis(Packet, St);
+        {ok, #{kind := dio, body := Dio}} ->
+            handle_dio(Dio, St);
         {ok, #{kind := dao, body := Dao}} ->
             handle_dao(Dao, NowMs, St);
         _ ->
@@ -134,12 +209,31 @@ route(Dst, #{dodag_id := Root, parents := Parents}) ->
 
 %%% DIS
 
+handle_dis(_Packet, #{listening := true} = St) ->
+    %% not advertising yet: start/1 begins the DIOs
+    {[], St};
 handle_dis(#{dst := <<16#ff, _/binary>>}, St) ->
     %% multicast DIS: answer through the trickle timer
     {[reset_trickle], St};
 handle_dis(#{src := Src}, St) ->
     %% unicast DIS: answer the sender directly
     {[{send, dio_to(Src, St)}], St}.
+
+%%% DIO (from nodes)
+
+%% while listening, note the highest version of our DODAG
+handle_dio(#{instance := Instance, dodag_id := Id, version := V},
+           #{listening := true, instance := Instance, dodag_id := Id,
+             heard := Heard} = St) ->
+    Heard1 = case Heard =:= undefined orelse lollipop_greater(V, Heard) of
+                 true ->
+                     V;
+                 false ->
+                     Heard
+             end,
+    {[], St#{heard := Heard1}};
+handle_dio(_Dio, St) ->
+    {[], St}.
 
 %%% DAO
 

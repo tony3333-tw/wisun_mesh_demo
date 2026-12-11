@@ -9,8 +9,8 @@ _Updated with every commit. Plan: [ROADMAP.md](ROADMAP.md) · Details: [wisun_me
 | Part | State |
 |---|---|
 | v0.1.2a: route lifetimes in `rpl_root` (`expire/2`, lifetime options) | ✅ routes expire after lifetime × unit (30 × 60 s by default), refresh, 0xFF never; DIO unchanged without options |
-| v0.1.2b: restart recovery (multicast DIS, listen, version bump) | 🔄 next |
-| v0.1.2c: live checks (restart twice; 3-minute lifetime, remove mote 4) | to do |
+| v0.1.2b: restart recovery (multicast DIS, listen, version bump) | ✅ a node still on version 240 means the first root DIO is 241; silence keeps 240 (fake radio) |
+| v0.1.2c: live checks (restart twice; 3-minute lifetime, remove mote 4) | 🔄 next |
 
 Done before: **v0.1.1 ✅** (tag `v0.1.1`): UDP both ways; live, 15 `hello N` from the stock `rpl-udp` clients were echoed back. **v0.1.0 ✅** (tag `v0.1.0`): Erlang is the RPL root.
 
@@ -22,7 +22,8 @@ Done before: **v0.1.1 ✅** (tag `v0.1.1`): UDP both ways; live, 15 `hello N` fr
 - Erlang RPL root in Cooja, replacing `border-router.native`: DIOs on trickle, DAO → parent table, DAO-ACK and ping by source route
 - UDP at the root: an Erlang process opens a port and gets the datagrams sent to it; `udp_send` replies down a source route; live echo to stock `rpl-udp` clients (`rpl_udp_live:run().`)
 - Routes expire when a node stops refreshing its DAO (offline so far)
-- 79 offline tests, 0 failures
+- After a restart the root asks first (multicast DIS), listens 10 s, and moves to a new DODAG version if the nodes still hold the old one (offline so far)
+- 85 offline tests, 0 failures
 
 ## How to check
 
@@ -36,4 +37,4 @@ rebar3 shell                       # live, with Cooja running sim/br_cooja.csc
 
 ## Next
 
-1. v0.1.2b: after an Erlang restart, nodes already in the DODAG send fresh DAOs within seconds
+1. v0.1.2c: live checks in Cooja, then tag v0.1.2

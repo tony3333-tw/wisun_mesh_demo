@@ -16,7 +16,7 @@ fake_radio() ->
     {ok, Port} = inet:port(Listen),
     {ok, Pid} = rpl_root_server:start_link({127, 0, 0, 1},
                                            Port,
-                                           #{imin => 100, doublings => 2}),
+                                           #{imin => 100, doublings => 2, startup_ms => 50}),
     {ok, Radio} = gen_tcp:accept(Listen, 2000),
     {ok, Asked} = gen_tcp:recv(Radio, 0, 2000),
     ?assertEqual(slip_codec:encode(<<"?M">>), Asked),
@@ -32,6 +32,8 @@ fake_radio() ->
                          fun(P) -> kind(P) =:= dio end),
     ?assertEqual(ll(1), maps:get(src, Dio)),
     ?assertEqual(ip("ff02::1a"), maps:get(dst, Dio)),
+    %% nothing heard while listening: the first version, 240
+    ?assertEqual(240, dio_version(Dio)),
 
     %% 2. a DAO from node 2: learnt, and a DAO-ACK goes back
     ok = gen_tcp:send(Radio, slip_codec:encode(frame(dao(n(2), n(1))))),
@@ -75,7 +77,7 @@ fake_udp() ->
     {ok, Port} = inet:port(Listen),
     {ok, Pid} = rpl_root_server:start_link({127, 0, 0, 1},
                                            Port,
-                                           #{imin => 100, doublings => 2}),
+                                           #{imin => 100, doublings => 2, startup_ms => 50}),
     {ok, Radio} = gen_tcp:accept(Listen, 2000),
     {ok, _Asked} = gen_tcp:recv(Radio, 0, 2000),
 
@@ -176,7 +178,8 @@ fake_expiry() ->
                                              doublings => 2,
                                              default_lifetime => 1,
                                              lifetime_unit => 1,
-                                             expire_check_ms => 100}),
+                                             expire_check_ms => 100,
+                                             startup_ms => 50}),
     {ok, Radio} = gen_tcp:accept(Listen, 2000),
     {ok, _Asked} = gen_tcp:recv(Radio, 0, 2000),
     ok = gen_tcp:send(Radio, slip_codec:encode(<<"!M", ?MAC/binary>>)),
@@ -207,6 +210,38 @@ wait_empty(Pid, N) ->
             timer:sleep(100),
             wait_empty(Pid, N - 1)
     end.
+
+%% Restart: the root sends a multicast DIS and listens; a node still on
+%% version 240 answers, so the first root DIO has version 241
+fake_restart_test_() ->
+    {timeout, 20, fun fake_restart/0}.
+
+fake_restart() ->
+    {ok, Listen} = gen_tcp:listen(0, [binary,
+                                      {active, false},
+                                      {reuseaddr, true}]),
+    {ok, Port} = inet:port(Listen),
+    {ok, Pid} = rpl_root_server:start_link({127, 0, 0, 1},
+                                           Port,
+                                           #{imin => 100,
+                                             doublings => 2,
+                                             startup_ms => 1000}),
+    {ok, Radio} = gen_tcp:accept(Listen, 2000),
+    {ok, _Asked} = gen_tcp:recv(Radio, 0, 2000),
+    ok = gen_tcp:send(Radio, slip_codec:encode(<<"!M", ?MAC/binary>>)),
+    {Dis, C1} = wait_for(Radio,
+                         slip_codec:new(),
+                         fun(P) -> kind(P) =:= dis end),
+    ?assertEqual(ll(1), maps:get(src, Dis)),
+    ?assertEqual(ip("ff02::1a"), maps:get(dst, Dis)),
+
+    ok = gen_tcp:send(Radio, slip_codec:encode(frame(node_dio(240)))),
+    {Dio, _C2} = wait_for(Radio, C1, fun(P) -> kind(P) =:= dio end),
+    ?assertEqual(241, dio_version(Dio)),
+
+    ok = rpl_root_server:stop(Pid),
+    ok = gen_tcp:close(Radio),
+    ok = gen_tcp:close(Listen).
 
 %% the owner's 'DOWN' reaches the server a moment after it dies
 open_retry(Pid, Port, 0) ->
@@ -277,6 +312,28 @@ dao(Target, Parent, Root, Lifetime) ->
                                               path_lifetime => Lifetime,
                                               parent => Parent}}]}},
     packet(Target, Root, icmpv6:encode(Target, Root, Msg)).
+
+dio_version(Dio) ->
+    {ok, #{body := #{version := V}}} = icmpv6:decode(maps:get(payload, Dio)),
+    V.
+
+%% a DIO from node 2 (rank 256) for the root's DODAG
+node_dio(Version) ->
+    Msg = #{type => 155,
+            code => 1,
+            checksum => 0,
+            kind => dio,
+            body => #{instance => 0,
+                      version => Version,
+                      rank => 256,
+                      grounded => false,
+                      mop => 1,
+                      prf => 0,
+                      dtsn => 240,
+                      flags => 0,
+                      dodag_id => n(1),
+                      options => []}},
+    packet(ll(2), ip("ff02::1a"), icmpv6:encode(ll(2), ip("ff02::1a"), Msg)).
 
 %% a stock rpl-udp client datagram: from port 8765 to the root
 hello(Src, DstPort, Data) ->

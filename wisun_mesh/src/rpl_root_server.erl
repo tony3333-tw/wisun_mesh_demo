@@ -25,6 +25,7 @@
 -define(PING_TIMEOUT_MS, 10000).
 -define(MAC_POLL_MS, 100).
 -define(EXPIRE_CHECK_MS, 10000).
+-define(STARTUP_MS, 10000).
 
 %%% API
 
@@ -36,6 +37,8 @@ start_link(Host, Port) ->
 %% default_lifetime and lifetime_unit (s) go into the DIO config and set
 %% how long a route lasts (default 30 * 60 s, see rpl_root:new/2);
 %% expire_check_ms is how often expired routes are removed (10 s).
+%% startup_ms is how long the root listens after its multicast DIS
+%% before its first DIO (10 s; see rpl_root:start/1).
 start_link(Host, Port, Opts) ->
     gen_server:start_link(?MODULE, {Host, Port, Opts}, []).
 
@@ -85,6 +88,7 @@ init({Host, Port, Opts}) ->
     {ok, #{radio => Radio,
            root_opts => maps:with([default_lifetime, lifetime_unit], Opts),
            expire_ms => ExpireMs,
+           startup_ms => maps:get(startup_ms, Opts, ?STARTUP_MS),
            root => undefined,
            trickle => trickle:new(maps:get(imin, Opts, 4096),
                                   maps:get(doublings, Opts, 8)),
@@ -148,9 +152,17 @@ handle_info(check_mac, #{radio := Radio} = S) ->
             erlang:send_after(?MAC_POLL_MS, self(), check_mac),
             {noreply, S};
         Mac ->
-            #{root_opts := RootOpts} = S,
-            {noreply, start_interval(S#{root := rpl_root:new(Mac, RootOpts)})}
+            %% ask the nodes first; DIOs start after the listen window
+            #{root_opts := RootOpts, startup_ms := StartupMs} = S,
+            Root = rpl_root:listen(rpl_root:new(Mac, RootOpts)),
+            send(rpl_root:dis_packet(Root), S),
+            erlang:send_after(StartupMs, self(), startup_done),
+            {noreply, S#{root := Root}}
     end;
+
+%% end of the listen window: maybe a new version, then the DIOs start
+handle_info(startup_done, #{root := Root} = S) ->
+    {noreply, start_interval(S#{root := rpl_root:start(Root)})};
 
 %% trickle: send the DIO, or start the next interval
 handle_info({trickle_fire, Gen}, #{gen := Gen, root := Root} = S) ->
