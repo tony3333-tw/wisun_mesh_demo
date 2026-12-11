@@ -14,6 +14,7 @@
          udp_close/2,
          udp_send/5,
          subscribe/1,
+         dodag_id/1,
          stop/1]).
 
 -export([init/1,
@@ -80,6 +81,11 @@ udp_send(Pid, Dst, SrcPort, DstPort, Data) ->
 %%   {rpl_root, Pid, {route, Target, Parent}}  on a new route, a new
 %%                                             parent or a refresh (DAO)
 %%   {rpl_root, Pid, {gone, Target}}           on expiry or a No-Path DAO
+%% The root's global address, once the radio's MAC is known (v0.2.0b)
+-spec dodag_id(pid()) -> {ok, <<_:128>>} | {error, no_root}.
+dodag_id(Pid) ->
+    gen_server:call(Pid, dodag_id).
+
 -spec subscribe(pid()) -> ok.
 subscribe(Pid) ->
     gen_server:call(Pid, {subscribe, self()}).
@@ -125,6 +131,10 @@ handle_call({udp_open, Port, Owner}, _From, #{udp := Reg} = S) ->
         {error, in_use} = Error ->
             {reply, Error, S}
     end;
+handle_call(dodag_id, _From, #{root := undefined} = S) ->
+    {reply, {error, no_root}, S};
+handle_call(dodag_id, _From, #{root := Root} = S) ->
+    {reply, {ok, rpl_root:dodag_id(Root)}, S};
 handle_call({subscribe, Sub}, _From, #{subscribers := Subs} = S) ->
     case lists:member(Sub, Subs) of
         true ->

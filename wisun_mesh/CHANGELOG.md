@@ -5,6 +5,10 @@
 - rpl_root_server: subscribe/1; the subscriber gets {rpl_root, Pid, {route, Target, Parent}} for each DAO (new route, new parent or refresh) and {rpl_root, Pid, {gone, Target}} for each expiry or No-Path DAO; a subscriber that dies is dropped.
 - node_registry: the nodes as pure functions (new/1, route/4, gone/3, get/2, addrs/2, hops/2, to_map/2, to_json/2): first_seen, last_heard, reachable, hops along reachable parents; JSON for mesh/node/<addr> with the OTP 27 json module.
 - Verified: registry (hops 1/2/3, refresh, parent change, gone and back, JSON), routes/1, and with a fake radio route events for 2 DAOs, a refresh, a No-Path DAO and a 2 s expiry: 8 tests, 93 in total.
+- wisun_mqtt: MQTT connector (emqtt), in the style of lora_mesh_connector_mqtt: route events -> node_registry -> mesh/node/<addr> (retained); UDP to the root on port 5678 -> mesh/rx/<addr>; mesh/tx JSON -> udp_send down a source route; mesh/status retained with a last will; reconnects every 5 s.
+- rpl_root_server: dodag_id/1.
+- rebar.config: emqtt 1.16.1 from git, gun 2.1.0 and cowlib 2.13.0 pinned; rebar.config.script builds emqtt without QUIC (both as in lora_mesh); rebar.lock committed.
+- Verified: mesh/tx parsing (text, base64 data, ports, 6 error cases) and mesh/rx JSON (text, UTF-8, binary as base64); with a fake radio and no broker, node 2 enters the registry, a mesh/tx reaches node 2 as UDP, uplink is dropped and logged: 6 tests, 99 in total.
 
 ## v0.1.2
 - rpl_root: route lifetimes. new/2 (default_lifetime, lifetime_unit in the DIO config; defaults 30 * 60 s), handle/3 with the time, expire/2; a route lasts lifetime * unit from its last DAO, 0xff never expires, as in Contiki-NG's rpl_process_dao.

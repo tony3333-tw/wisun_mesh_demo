@@ -5,7 +5,8 @@
     {mod, {wisun_mesh_app, []}},
     {applications, [
         kernel,
-        stdlib
+        stdlib,
+        emqtt
     ]},
     {env, []},
     {modules, []},
