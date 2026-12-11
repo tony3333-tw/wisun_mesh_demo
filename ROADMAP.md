@@ -50,8 +50,9 @@ flowchart LR
     T1 --> LK
     T2 -.-> LK
 
-    APP --> MQ["MQTT<br/>mesh/rx · mesh/node · mesh/tx"]
-    MQ --> WEB["Yaws + htmx dashboard<br/>(topology view)"]
+    APP --> MQ["MQTT<br/>wisun/rx · wisun/node · wisun/tx"]
+    MQ --> ST["wisun_store<br/>(second Erlang node, Mnesia)"]
+    ST --> WEB["Yaws :18000 + htmx<br/>(nodes, messages, topology)"]
 ```
 
 **Design choices**
@@ -102,8 +103,10 @@ flowchart TB
 
     subgraph S3["Stage 3 · Application"]
         V020["v0.2.0 ✅<br/>node registry + MQTT"]
-        V021["v0.2.1<br/>Yaws + htmx dashboard<br/>live topology view"]
-        V020 --> V021
+        V021["v0.2.1<br/>prefix wisun/<br/>wisun_store: MQTT → Mnesia"]
+        V022["v0.2.2<br/>Yaws :18000 + htmx<br/>nodes, messages, send"]
+        V023["v0.2.3<br/>topology view"]
+        V020 --> V021 --> V022 --> V023
     end
 
     subgraph S4["Stage 4 · Real radios"]
@@ -119,7 +122,7 @@ flowchart TB
     V005 --> V006
     V007 --> V010
     V012 --> V020
-    V021 --> V030
+    V023 --> V030
     V040 --> V05x
 ```
 
@@ -138,16 +141,15 @@ flowchart TB
 | v0.1.1 ✅ | Uplink | `br_udp` (port registry) | Stock `rpl-udp` client data reaches an Erlang process: live, 15 "hello N" from nodes 2, 3, 4 reached `rpl_udp_live` and were echoed back; 73 tests |
 | v0.1.2 ✅ | Root hardening | route lifetimes (`rpl_root:expire/2`), restart recovery (multicast DIS, DODAG version bump) | Routes of silent nodes expire; after an Erlang restart the nodes are back within about 30 s. (The old v0.1.2 goal, downlink by SRH to a multi-hop node, was met live in v0.1.0 and v0.1.1.) Live: restart, all 3 nodes back in 31 s; mote 4 out of range, route gone 3 minutes after its last DAO; 85 tests |
 | v0.2.0 ✅ | Application | `node_registry`, MQTT client (`wisun_mqtt`, emqtt) | `mesh/rx`, `mesh/node`, `mesh/tx` work as in `lora_mesh`: live with Cooja and Mosquitto, 3 nodes with hops 1, 2, 3, `hello N` on `mesh/rx`, `mesh/tx` answered on the motes; 99 tests |
-| v0.2.1 | Dashboard | Yaws + htmx, talks to MQTT only | Topology tree in the browser, like Cooja's network view |
+| v0.2.1 | Store | MQTT prefix `wisun/`; `wisun_store` on a second Erlang node: subscribes `wisun/#`, writes Mnesia (`wisun_node`, `wisun_rx` one row per message, last 15 000 in total, `wisun_status`) | Live data from Cooja ends up in Mnesia; wisun_mesh itself is unchanged apart from the prefix |
+| v0.2.2 | Web | standalone Yaws 2.2.0 on port 18000, `.yaws` pages + htmx, reading Mnesia; sending through `wisun/tx` | Node table, latest messages, a send form |
+| v0.2.3 | Topology | tree view in the browser | Like Cooja's network view |
 | v0.3.0 | First real radios | `socat` setup script, docs | 3 dongles + 1 sniffer dongle; same tests as Cooja |
 | v0.4.0 | Sub-GHz | config only | Same as v0.3.0 on CC1352R1 |
 | v0.5.x | Later | tun (optional), LFE twin, Wi-SUN study | — |
 
 **Open items carried forward**
 
-- MQTT prefix: wisun_mesh and `lora_mesh` both use `mesh/` on the same
-  broker (lora_mesh's retained messages show up in `mesh/#`); decide
-  whether wisun_mesh gets its own prefix before the dashboard (v0.2.1).
 - `!V` (set channel / PAN ID) is decoded since v0.0.2 but not yet sent
   by `slip_link`; needed for real radios (v0.3.0).
 - NHC extension headers are still kept raw; the RPL hop-by-hop

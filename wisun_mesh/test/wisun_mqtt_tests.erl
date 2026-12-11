@@ -7,7 +7,7 @@
 -define(MAC, <<0, 1, 0, 1, 0, 1, 0, 1>>).
 -define(NODE2, <<0, 2, 0, 2, 0, 2, 0, 2>>).
 
-%%% mesh/tx
+%%% wisun/tx
 
 tx_text_test() ->
     ?assertEqual({ok, {n(4), 5678, 8765, <<"hi">>}},
@@ -32,7 +32,7 @@ tx_errors_test() ->
     ?assertEqual({error, not_an_object},
                  wisun_mqtt:parse_tx(<<"[1,2]">>)).
 
-%%% mesh/rx
+%%% wisun/rx
 
 rx_text_test() ->
     ?assertEqual(#{<<"from">> => <<"fd00::202:2:2:2">>,
@@ -99,10 +99,10 @@ no_broker() ->
 
     %% uplink with the broker down: dropped, nothing breaks
     ok = gen_tcp:send(Radio, slip_codec:encode(frame(hello(n(2), 5678, <<"hello 0">>)))),
-    %% a bad mesh/tx: logged, nothing breaks
-    Mqtt ! {publish, #{topic => <<"mesh/tx">>, payload => <<"{\"text\":\"no to\"}">>}},
-    %% mesh/tx to node 2: a UDP datagram goes down to it
-    Mqtt ! {publish, #{topic => <<"mesh/tx">>,
+    %% a bad wisun/tx: logged, nothing breaks
+    Mqtt ! {publish, #{topic => <<"wisun/tx">>, payload => <<"{\"text\":\"no to\"}">>}},
+    %% wisun/tx to node 2: a UDP datagram goes down to it
+    Mqtt ! {publish, #{topic => <<"wisun/tx">>,
                        payload => <<"{\"to\":\"fd00::202:2:2:2\",\"text\":\"hi\"}">>}},
     {Down, _C2} = wait_for(Radio, C1, fun(P) -> maps:get(next_header, P) =:= 17 end),
     ?assertEqual(n(2), maps:get(dst, Down)),

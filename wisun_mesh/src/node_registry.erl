@@ -1,6 +1,6 @@
 %%% The mesh nodes as the root knows them, as pure functions: built
 %%% from rpl_root_server's route events, read by the MQTT side
-%%% (mesh/node/<addr>, v0.2.0b). Times are Unix seconds.
+%%% (wisun/node/<addr>, v0.2.0b). Times are Unix seconds.
 -module(node_registry).
 
 -export([new/1,
@@ -87,7 +87,7 @@ hops(Addr, #{root := Root, nodes := Nodes} = Reg, Depth) ->
             undefined
     end.
 
-%% The node as the JSON of mesh/node/<addr>; hops is null when the
+%% The node as the JSON of wisun/node/<addr>; hops is null when the
 %% node cannot be reached
 -spec to_map(addr(), registry()) -> map().
 to_map(Addr, Reg) ->

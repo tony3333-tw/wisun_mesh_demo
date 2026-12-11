@@ -34,14 +34,14 @@
 %%====================================================================
 
 %% Root: a running rpl_root_server.
-%% Opts: #{host => "localhost", port => 1883, prefix => <<"mesh">>,
+%% Opts: #{host => "localhost", port => 1883, prefix => <<"wisun">>,
 %%         clientid => <<"wisun_mesh">>, username => ..., password => ...,
 %%         udp_port => 5678}
 -spec start_link(pid(), map()) -> {ok, pid()} | {error, term()}.
 start_link(Root, Opts) ->
     gen_server:start_link(?MODULE, {Root, Opts}, []).
 
-%% The registry as the maps of mesh/node/<addr>, in address order
+%% The registry as the maps of wisun/node/<addr>, in address order
 -spec nodes(pid()) -> [map()].
 nodes(Pid) ->
     gen_server:call(Pid, nodes).
@@ -62,7 +62,7 @@ init({Root, Opts}) ->
             self() ! connect,
             {ok, #{root => Root,
                    opts => Opts,
-                   prefix => maps:get(prefix, Opts, <<"mesh">>),
+                   prefix => maps:get(prefix, Opts, <<"wisun">>),
                    conn => undefined,
                    registry => undefined}};
         {error, in_use} ->
@@ -91,7 +91,7 @@ handle_info({disconnected, _Code, _Props}, S) ->
     %% emqtt exits right after this; the 'EXIT' clause reconnects
     {noreply, S};
 
-%% route events -> registry -> mesh/node/<addr>
+%% route events -> registry -> wisun/node/<addr>
 handle_info({rpl_root, Root, {route, Target, Parent}}, #{root := Root} = S) ->
     Reg = registry(S),
     Moved = case node_registry:get(Target, Reg) of
@@ -117,7 +117,7 @@ handle_info({rpl_root, Root, {gone, Target}}, #{root := Root} = S) ->
     publish_nodes(S1),
     {noreply, S1};
 
-%% UDP to the root -> mesh/rx/<addr>
+%% UDP to the root -> wisun/rx/<addr>
 handle_info({udp, Src, _SrcPort, _DstPort, _Data}, #{conn := undefined} = S) ->
     logger:warning("wisun_mqtt: rx from ~s dropped, broker not connected",
                    [node_registry:addr_text(Src)]),
@@ -133,7 +133,7 @@ handle_info({udp, Src, SrcPort, DstPort, Data}, #{conn := Conn, prefix := Prefix
     ok = emqtt:publish(Conn, Topic, rx_json(Src, SrcPort, DstPort, Data, Hops), 0),
     {noreply, S};
 
-%% mesh/tx -> UDP down a source route
+%% wisun/tx -> UDP down a source route
 handle_info({publish, #{payload := Payload}}, #{root := Root} = S) ->
     case parse_tx(Payload) of
         {ok, {To, SrcPort, DstPort, Data}} ->
@@ -165,7 +165,7 @@ terminate(_Reason, #{conn := Conn, prefix := Prefix}) ->
 %% Pure helpers (tested in wisun_mqtt_tests)
 %%====================================================================
 
-%% mesh/tx JSON -> {ok, {To, SrcPort, DstPort, Data}} | {error, Reason}
+%% wisun/tx JSON -> {ok, {To, SrcPort, DstPort, Data}} | {error, Reason}
 -spec parse_tx(binary()) ->
           {ok, {<<_:128>>, 0..16#ffff, 0..16#ffff, binary()}} | {error, term()}.
 parse_tx(Payload) ->
@@ -225,7 +225,7 @@ port(Key, Default, Cmd) ->
             error
     end.
 
-%% mesh/rx JSON: "text" for printable UTF-8, otherwise "data" in base64;
+%% wisun/rx JSON: "text" for printable UTF-8, otherwise "data" in base64;
 %% hops null when unknown
 -spec rx_json(<<_:128>>, 0..16#ffff, 0..16#ffff, binary(),
               pos_integer() | undefined) -> binary().

@@ -53,7 +53,7 @@ gone_test() ->
                  node_registry:get(n(3), R2)),
     ?assertEqual(3, node_registry:hops(n(4), R2)).
 
-%% the JSON for mesh/node/<addr>
+%% the JSON for wisun/node/<addr>
 json_test() ->
     R = chain(),
     ?assertEqual(<<"fd00::204:4:4:4">>, node_registry:addr_text(n(4))),

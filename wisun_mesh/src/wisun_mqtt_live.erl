@@ -4,25 +4,25 @@
 %%% border-router.native NOT running, start the simulation, have
 %%% Mosquitto on localhost:1883, watch it in another terminal:
 %%%
-%%%   mosquitto_sub -h localhost -t 'mesh/#' -v
+%%%   mosquitto_sub -h localhost -t 'wisun/#' -v
 %%%
 %%% then in rebar3 shell:
 %%%
 %%%   wisun_mqtt_live:start().
 %%%
 %%% Erlang becomes the RPL root (rpl_root_server) and wisun_mqtt
-%%% publishes mesh/status, mesh/node/<addr> for each node that joins and
-%%% mesh/rx/<addr> for each "hello N" from the stock udp-clients. Send a
+%%% publishes wisun/status, wisun/node/<addr> for each node that joins and
+%%% wisun/rx/<addr> for each "hello N" from the stock udp-clients. Send a
 %%% datagram to a node from a third terminal:
 %%%
-%%%   mosquitto_pub -h localhost -t mesh/tx \
+%%%   mosquitto_pub -h localhost -t wisun/tx \
 %%%     -m '{"to":"fd00::204:4:4:4","text":"hi from MQTT"}'
 %%%
 %%% and node 4 prints "Received response 'hi from MQTT' from
 %%% fd00::201:1:1:1" in Cooja's Mote output.
 %%%
-%%%   wisun_mqtt_live:nodes().    the registry, as mesh/node/<addr> has it
-%%%   wisun_mqtt_live:stop().     mesh/status goes to {"online":false}
+%%%   wisun_mqtt_live:nodes().    the registry, as wisun/node/<addr> has it
+%%%   wisun_mqtt_live:stop().     wisun/status goes to {"online":false}
 -module(wisun_mqtt_live).
 
 -export([start/0,
@@ -46,7 +46,7 @@ start(Host, Port) ->
             true = unlink(Root),
             persistent_term:put(?KEY, {Root, Mqtt}),
             io:format("root and MQTT connector started; "
-                      "watch with: mosquitto_sub -h localhost -t 'mesh/#' -v~n"),
+                      "watch with: mosquitto_sub -h localhost -t 'wisun/#' -v~n"),
             ok;
         {_Root, _Mqtt} ->
             {error, already_started}

@@ -1,5 +1,8 @@
 # Changelog
 
+## v0.2.1 (in progress)
+- wisun_mqtt: the default MQTT prefix is now wisun (wisun/node, wisun/rx, wisun/tx, wisun/status), so wisun_mesh and lora_mesh (mesh/) can share one broker; comments in wisun_mqtt, wisun_mqtt_live, node_registry and the tests follow. The v0.2.0 live run used mesh/.
+
 ## v0.2.0
 - rpl_root: routes/1 (target -> {parent, expiry}).
 - rpl_root_server: subscribe/1; the subscriber gets {rpl_root, Pid, {route, Target, Parent}} for each DAO (new route, new parent or refresh) and {rpl_root, Pid, {gone, Target}} for each expiry or No-Path DAO; a subscriber that dies is dropped.
