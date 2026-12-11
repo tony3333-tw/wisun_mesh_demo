@@ -1,6 +1,6 @@
 # Changelog
 
-## v0.2.0 (in progress)
+## v0.2.0
 - rpl_root: routes/1 (target -> {parent, expiry}).
 - rpl_root_server: subscribe/1; the subscriber gets {rpl_root, Pid, {route, Target, Parent}} for each DAO (new route, new parent or refresh) and {rpl_root, Pid, {gone, Target}} for each expiry or No-Path DAO; a subscriber that dies is dropped.
 - node_registry: the nodes as pure functions (new/1, route/4, gone/3, get/2, addrs/2, hops/2, to_map/2, to_json/2): first_seen, last_heard, reachable, hops along reachable parents; JSON for mesh/node/<addr> with the OTP 27 json module.
@@ -9,6 +9,8 @@
 - rpl_root_server: dodag_id/1.
 - rebar.config: emqtt 1.16.1 from git, gun 2.1.0 and cowlib 2.13.0 pinned; rebar.config.script builds emqtt without QUIC (both as in lora_mesh); rebar.lock committed.
 - Verified: mesh/tx parsing (text, base64 data, ports, 6 error cases) and mesh/rx JSON (text, UTF-8, binary as base64); with a fake radio and no broker, node 2 enters the registry, a mesh/tx reaches node 2 as UDP, uplink is dropped and logged: 6 tests, 99 in total.
+- wisun_mqtt_live: start/0, nodes/0, stop/0: the root and wisun_mqtt for a live run, unlinked from the shell.
+- Verified live in Cooja (sim/br_cooja_udp.csc) with Mosquitto 2.0.11: mesh/status online; mesh/node for nodes 2, 3, 4 with hops 1, 2, 3; mesh/rx "hello N" from all three; mesh/tx to nodes 3 and 4 printed "Received response 'hi from MQTT'" on the motes; stop/0 set mesh/status offline.
 
 ## v0.1.2
 - rpl_root: route lifetimes. new/2 (default_lifetime, lifetime_unit in the DIO config; defaults 30 * 60 s), handle/3 with the time, expire/2; a route lasts lifetime * unit from its last DAO, 0xff never expires, as in Contiki-NG's rpl_process_dao.
