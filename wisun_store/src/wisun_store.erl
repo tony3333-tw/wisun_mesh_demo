@@ -1,11 +1,15 @@
 %%% wisun_store: subscribes to wisun_mesh's MQTT topics (<prefix>/#)
 %%% and keeps them in Mnesia (wisun_store_db). Talks to wisun_mesh only
 %%% through the broker, so it runs on its own Erlang node.
+%%% Registered as wisun_store; send/2 publishes <prefix>/tx for the web
+%%% page's send form (v0.2.2).
 -module(wisun_store).
 -behaviour(gen_server).
 
 -export([start_link/1,
-         stop/1]).
+         stop/1,
+         send/2,
+         tx_json/2]).
 -export([init/1,
          handle_call/3,
          handle_cast/2,
@@ -20,10 +24,22 @@
 %%         max_rx => 15000, storage => disc_copies | ram_copies}
 -spec start_link(map()) -> {ok, pid()} | {error, term()}.
 start_link(Opts) ->
-    gen_server:start_link(?MODULE, Opts, []).
+    gen_server:start_link({local, ?MODULE}, ?MODULE, Opts, []).
 
 stop(Pid) ->
     gen_server:stop(Pid).
+
+%% Publish {"to": To, "text": Text} on <prefix>/tx: wisun_mesh sends it
+%% to the node down a source route. To is the node's address as text,
+%% e.g. <<"fd00::204:4:4:4">>.
+-spec send(binary(), binary()) -> ok | {error, empty | not_connected | term()}.
+send(To, Text) ->
+    gen_server:call(?MODULE, {send, To, Text}).
+
+%% The JSON that send/2 publishes
+-spec tx_json(binary(), binary()) -> binary().
+tx_json(To, Text) ->
+    iolist_to_binary(json:encode(#{to => To, text => Text})).
 
 %%====================================================================
 %% gen_server callbacks
@@ -38,6 +54,18 @@ init(Opts) ->
                    max_rx => maps:get(max_rx, Opts, ?MAX_RX)},
            conn => undefined}}.
 
+handle_call({send, To, Text}, _From, S) when To =:= <<>>; Text =:= <<>> ->
+    {reply, {error, empty}, S};
+handle_call({send, _To, _Text}, _From, #{conn := undefined} = S) ->
+    {reply, {error, not_connected}, S};
+handle_call({send, To, Text}, _From, #{conn := Conn, db := #{prefix := Prefix}} = S) ->
+    Reply = case emqtt:publish(Conn, <<Prefix/binary, "/tx">>, tx_json(To, Text), 1) of
+                {ok, _PacketId} ->
+                    ok;
+                {error, Reason} ->
+                    {error, Reason}
+            end,
+    {reply, Reply, S};
 handle_call(_Request, _From, S) ->
     {reply, {error, unknown_call}, S}.
 
