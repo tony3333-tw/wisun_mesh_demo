@@ -24,6 +24,7 @@
 -define(ECHO_ID, 16#e2).
 -define(PING_TIMEOUT_MS, 10000).
 -define(MAC_POLL_MS, 100).
+-define(EXPIRE_CHECK_MS, 10000).
 
 %%% API
 
@@ -31,7 +32,10 @@ start_link(Host, Port) ->
     start_link(Host, Port, #{}).
 
 %% Opts: imin (ms) and doublings for the trickle timer; the defaults
-%% come from the root's DIO config (2^12 ms, 8 doublings)
+%% come from the root's DIO config (2^12 ms, 8 doublings).
+%% default_lifetime and lifetime_unit (s) go into the DIO config and set
+%% how long a route lasts (default 30 * 60 s, see rpl_root:new/2);
+%% expire_check_ms is how often expired routes are removed (10 s).
 start_link(Host, Port, Opts) ->
     gen_server:start_link(?MODULE, {Host, Port, Opts}, []).
 
@@ -76,7 +80,11 @@ stop(Pid) ->
 init({Host, Port, Opts}) ->
     {ok, Radio} = br_radio:start_link(Host, Port, self()),
     self() ! check_mac,
+    ExpireMs = maps:get(expire_check_ms, Opts, ?EXPIRE_CHECK_MS),
+    erlang:send_after(ExpireMs, self(), expire_routes),
     {ok, #{radio => Radio,
+           root_opts => maps:with([default_lifetime, lifetime_unit], Opts),
+           expire_ms => ExpireMs,
            root => undefined,
            trickle => trickle:new(maps:get(imin, Opts, 4096),
                                   maps:get(doublings, Opts, 8)),
@@ -140,7 +148,8 @@ handle_info(check_mac, #{radio := Radio} = S) ->
             erlang:send_after(?MAC_POLL_MS, self(), check_mac),
             {noreply, S};
         Mac ->
-            {noreply, start_interval(S#{root := rpl_root:new(Mac)})}
+            #{root_opts := RootOpts} = S,
+            {noreply, start_interval(S#{root := rpl_root:new(Mac, RootOpts)})}
     end;
 
 %% trickle: send the DIO, or start the next interval
@@ -169,6 +178,17 @@ handle_info({ping_timeout, Seq}, #{pings := Pings} = S) ->
             {noreply, S}
     end;
 
+%% routes whose DAO lifetime has run out are forgotten
+handle_info(expire_routes, #{expire_ms := ExpireMs} = S) ->
+    erlang:send_after(ExpireMs, self(), expire_routes),
+    case S of
+        #{root := undefined} ->
+            {noreply, S};
+        #{root := Root} ->
+            {_Gone, Root1} = rpl_root:expire(now_ms(), Root),
+            {noreply, S#{root := Root1}}
+    end;
+
 %% a UDP port owner has died: its ports close
 handle_info({'DOWN', _Ref, process, Pid, _Reason}, #{udp := Reg} = S) ->
     {noreply, S#{udp := br_udp:down(Pid, Reg)}};
@@ -186,7 +206,7 @@ rx(_Packet, #{root := undefined} = S) ->
 rx(Packet, #{root := Root} = S) ->
     ok = udp_in(Packet, S),
     S1 = echo_reply(Packet, S),
-    {Actions, Root1} = rpl_root:handle(Packet, Root),
+    {Actions, Root1} = rpl_root:handle(Packet, now_ms(), Root),
     lists:foldl(fun action/2, S1#{root := Root1}, Actions).
 
 action({send, Packet}, S) ->
@@ -194,6 +214,9 @@ action({send, Packet}, S) ->
     S;
 action(reset_trickle, #{trickle := T} = S) ->
     start_interval(S#{trickle := trickle:reset(T)}).
+
+now_ms() ->
+    erlang:monotonic_time(millisecond).
 
 %% a new trickle interval; timers of the old one are ignored (gen)
 start_interval(#{trickle := T, gen := Gen0} = S) ->

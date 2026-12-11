@@ -1,13 +1,17 @@
 %%% RPL root (RFC 6550, non-storing mode), pure functions on a state
 %%% value: no process, no timer, no radio. rpl_root's caller sends the
-%%% packets it returns and runs the trickle timer (v0.1.0c).
+%%% packets it returns, runs the trickle timer (v0.1.0c) and passes the
+%%% time in (NowMs, milliseconds) for route lifetimes (v0.1.2a).
 %%% Values and choices follow Contiki-NG's native border router, as
 %%% seen in test/captures/br_cooja_ref.pcap.
 -module(rpl_root).
 
 -export([new/1,
+         new/2,
          dio_packet/1,
          handle/2,
+         handle/3,
+         expire/2,
          route/2,
          parents/1,
          dodag_id/1]).
@@ -18,6 +22,7 @@
 -define(ALL_RPL_NODES, <<16#ff02:16, 0:104, 16#1a>>).
 -define(PREFIX, <<16#fd00:16, 0:48>>).
 -define(MAX_DEPTH, 64).
+-define(INFINITE_LIFETIME, 16#ff).
 
 -type addr() :: <<_:128>>.
 
@@ -28,15 +33,28 @@
                    dtsn := byte(),
                    rank := 0..16#ffff,
                    options := [icmpv6:rpl_option()],
-                   parents := #{addr() => addr()}}.
+                   lifetime_unit := 1..16#ffff,
+                   parents := #{addr() => addr()},
+                   expires := #{addr() => integer() | infinity}}.
 
 -type action() :: {send, lowpan:packet()}
                 | reset_trickle.
 
 %% BrMac is the radio's MAC address: the root's addresses come from it.
 -spec new(mac154:addr()) -> state().
-new({long, Mac}) ->
+new(BrMac) ->
+    new(BrMac, #{}).
+
+%% Opts: default_lifetime and lifetime_unit (seconds) for the DIO's
+%% DODAG configuration. The nodes use them for their DAOs, and a route
+%% lasts default_lifetime * lifetime_unit seconds unless refreshed.
+%% The defaults (30 * 60 s) are the native border router's.
+-spec new(mac154:addr(), #{default_lifetime => 1..16#ff,
+                           lifetime_unit => 1..16#ffff}) -> state().
+new({long, Mac}, Opts) ->
     IID = iid(Mac),
+    Lifetime = maps:get(default_lifetime, Opts, 30),
+    Unit = maps:get(lifetime_unit, Opts, 60),
     #{dodag_id => <<?PREFIX/binary, IID/binary>>,
       link_local => <<16#fe80:16, 0:48, IID/binary>>,
       instance => 0,
@@ -52,8 +70,8 @@ new({long, Mac}) ->
                      max_rank_increase => 1024,
                      min_hop_rank_increase => 128,
                      ocp => 1,
-                     default_lifetime => 30,
-                     lifetime_unit => 60}},
+                     default_lifetime => Lifetime,
+                     lifetime_unit => Unit}},
                   {prefix_info,
                    #{prefix_len => 64,
                      on_link => false,
@@ -62,7 +80,9 @@ new({long, Mac}) ->
                      valid_lifetime => 16#ffffffff,
                      preferred_lifetime => 16#ffffffff,
                      prefix => <<?PREFIX/binary, 0:64>>}}],
-      parents => #{}}.
+      lifetime_unit => Unit,
+      parents => #{},
+      expires => #{}}.
 
 -spec dodag_id(state()) -> addr().
 dodag_id(#{dodag_id := Id}) ->
@@ -78,19 +98,34 @@ parents(#{parents := Parents}) ->
 dio_packet(St) ->
     dio_to(?ALL_RPL_NODES, St).
 
-%% One received packet in, actions out
+%% One received packet in, actions out (at time 0, for tests)
 -spec handle(lowpan:packet(), state()) -> {[action()], state()}.
-handle(#{next_header := 58, payload := Payload} = Packet, St) ->
+handle(Packet, St) ->
+    handle(Packet, 0, St).
+
+%% One received packet in at NowMs, actions out
+-spec handle(lowpan:packet(), integer(), state()) -> {[action()], state()}.
+handle(#{next_header := 58, payload := Payload} = Packet, NowMs, St) ->
     case icmpv6:decode(Payload) of
         {ok, #{kind := dis}} ->
             handle_dis(Packet, St);
         {ok, #{kind := dao, body := Dao}} ->
-            handle_dao(Dao, St);
+            handle_dao(Dao, NowMs, St);
         _ ->
             {[], St}
     end;
-handle(_Packet, St) ->
+handle(_Packet, _NowMs, St) ->
     {[], St}.
+
+%% Forget the routes whose lifetime has run out by NowMs; returns the
+%% targets removed, in order
+-spec expire(integer(), state()) -> {[addr()], state()}.
+expire(NowMs, #{parents := Parents, expires := Expires} = St) ->
+    Gone = lists:sort([T || {T, At} <- maps:to_list(Expires),
+                            At =/= infinity,
+                            At =< NowMs]),
+    {Gone, St#{parents := maps:without(Gone, Parents),
+               expires := maps:without(Gone, Expires)}}.
 
 %% Path from the root's child down to Dst, for rpl_srh:encode/1
 -spec route(addr(), state()) -> {ok, [addr(), ...]} | error.
@@ -108,10 +143,10 @@ handle_dis(#{src := Src}, St) ->
 
 %%% DAO
 
-handle_dao(#{options := Opts} = Dao, St) ->
+handle_dao(#{options := Opts} = Dao, NowMs, St) ->
     case dao_route(Opts) of
         {ok, Target, Parent, Lifetime} ->
-            St1 = learn(Target, Parent, Lifetime, St),
+            St1 = learn(Target, Parent, Lifetime, NowMs, St),
             {dao_ack(Target, Dao, St1), St1};
         error ->
             {[], St}
@@ -129,11 +164,22 @@ dao_route(Opts) ->
             error
     end.
 
-%% a path lifetime of 0 is a No-Path DAO: forget the target
-learn(Target, _Parent, 0, #{parents := Parents} = St) ->
-    St#{parents := maps:remove(Target, Parents)};
-learn(Target, Parent, _Lifetime, #{parents := Parents} = St) ->
-    St#{parents := Parents#{Target => Parent}}.
+%% a path lifetime of 0 is a No-Path DAO: forget the target;
+%% 16#ff never expires; otherwise lifetime * lifetime_unit seconds
+%% from now, as Contiki-NG's root does (rpl_process_dao)
+learn(Target, _Parent, 0, _NowMs, #{parents := Parents, expires := Expires} = St) ->
+    St#{parents := maps:remove(Target, Parents),
+        expires := maps:remove(Target, Expires)};
+learn(Target, Parent, Lifetime, NowMs, St) ->
+    #{parents := Parents, expires := Expires, lifetime_unit := Unit} = St,
+    At = case Lifetime of
+             ?INFINITE_LIFETIME ->
+                 infinity;
+             _ ->
+                 NowMs + Lifetime * Unit * 1000
+         end,
+    St#{parents := Parents#{Target => Parent},
+        expires := Expires#{Target => At}}.
 
 dao_ack(_Target, #{ack_req := false}, _St) ->
     [];

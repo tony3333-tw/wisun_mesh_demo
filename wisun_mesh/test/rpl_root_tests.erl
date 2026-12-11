@@ -74,6 +74,56 @@ other_packets_test() ->
             payload => <<1:16, 2:16, 8:16, 0:16>>},
     ?assertEqual({[], St}, rpl_root:handle(Udp, St)).
 
+%% A route lasts lifetime * lifetime_unit: 30 * 60 s by default
+lifetime_test() ->
+    {_, St1} = rpl_root:handle(dao(n(2), n(1), 30, false), 1000, rpl_root:new(?BR)),
+    ?assertEqual({[], St1}, rpl_root:expire(1000 + 1799999, St1)),
+    {Gone, St2} = rpl_root:expire(1000 + 1800000, St1),
+    ?assertEqual([n(2)], Gone),
+    ?assertEqual(#{}, rpl_root:parents(St2)),
+    ?assertEqual(error, rpl_root:route(n(2), St2)).
+
+%% A new DAO for the same target starts its lifetime again
+refresh_test() ->
+    {_, St1} = rpl_root:handle(dao(n(2), n(1), 30, false), 0, rpl_root:new(?BR)),
+    {_, St2} = rpl_root:handle(dao(n(2), n(1), 30, false), 1000000, St1),
+    ?assertMatch({[], _}, rpl_root:expire(1800000, St2)),
+    ?assertMatch({[_], _}, rpl_root:expire(2800000, St2)).
+
+%% Path lifetime 16#ff never expires
+infinite_test() ->
+    {_, St1} = rpl_root:handle(dao(n(2), n(1), 16#ff, false), 0, rpl_root:new(?BR)),
+    ?assertEqual({[], St1}, rpl_root:expire(1 bsl 50, St1)).
+
+%% Only the expired targets go; a route through a gone parent fails
+partial_expire_test() ->
+    St0 = rpl_root:new(?BR),
+    {_, St1} = rpl_root:handle(dao(n(2), n(1), 30, false), 0, St0),
+    {_, St2} = rpl_root:handle(dao(n(3), n(2), 30, false), 0, St1),
+    {_, St3} = rpl_root:handle(dao(n(4), n(3), 30, false), 600000, St2),
+    {Gone, St4} = rpl_root:expire(1800000, St3),
+    ?assertEqual(lists:sort([n(2), n(3)]), Gone),
+    ?assertEqual(#{n(4) => n(3)}, rpl_root:parents(St4)),
+    ?assertEqual(error, rpl_root:route(n(4), St4)),
+    %% a No-Path DAO removes its expiry too
+    {_, St5} = rpl_root:handle(dao(n(4), n(3), 0, false), 700000, St4),
+    ?assertEqual({[], St5}, rpl_root:expire(1 bsl 50, St5)),
+    ?assertEqual(#{}, rpl_root:parents(St5)).
+
+%% Lifetime options go into the DIO config and set the route lifetime
+lifetime_options_test() ->
+    St0 = rpl_root:new(?BR, #{default_lifetime => 3, lifetime_unit => 60}),
+    {ok, #{body := #{options := Opts}}} =
+        icmpv6:decode(maps:get(payload, rpl_root:dio_packet(St0))),
+    {dodag_config, Config} = lists:keyfind(dodag_config, 1, Opts),
+    ?assertMatch(#{default_lifetime := 3, lifetime_unit := 60}, Config),
+    {_, St1} = rpl_root:handle(dao(n(2), n(1), 3, false), 0, St0),
+    ?assertMatch({[], _}, rpl_root:expire(179999, St1)),
+    ?assertMatch({[_], _}, rpl_root:expire(180000, St1)),
+    %% no options: the same DIO as new/1 (and as the native BR)
+    ?assertEqual(rpl_root:dio_packet(rpl_root:new(?BR)),
+                 rpl_root:dio_packet(rpl_root:new(?BR, #{}))).
+
 %%% helpers
 
 feed(Packets, St0) ->

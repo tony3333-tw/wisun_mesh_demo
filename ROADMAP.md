@@ -96,7 +96,7 @@ flowchart TB
     subgraph S2["Stage 2 · Erlang becomes the root"]
         V010["v0.1.0 ✅<br/>rpl_root: DIO out,<br/>DIS / DAO in, DAO-ACK"]
         V011["v0.1.1 ✅<br/>UDP uplink<br/>from stock rpl-udp"]
-        V012["v0.1.2<br/>Downlink with SRH<br/>ping / UDP to any node"]
+        V012["v0.1.2<br/>root hardening:<br/>route expiry, restart"]
         V010 --> V011 --> V012
     end
 
@@ -136,7 +136,7 @@ flowchart TB
 | v0.0.7 ✅ | Send path | `lowpan` encode (same choices as Contiki-NG), `br_tx` (802.15.4 frame + `!S` with attributes), `br_radio` (gen_server: session ids, `!R` matching, rx decode), `br_radio_live` | All 155 captured frames and all 74 `!S` commands rebuilt byte for byte; live link-local ping to node 2 in Cooja answered; 48 tests |
 | v0.1.0 ✅ | Erlang is the RPL root | `rpl_root` (DIO with trickle timer, DIS reply, DAO → parent table, DAO-ACK) | Motes join and get a rank with Erlang instead of `border-router.native` |
 | v0.1.1 ✅ | Uplink | `br_udp` (port registry) | Stock `rpl-udp` client data reaches an Erlang process: live, 15 "hello N" from nodes 2, 3, 4 reached `rpl_udp_live` and were echoed back; 73 tests |
-| v0.1.2 | Downlink | SRH (RFC 6554) build | Erlang pings a multi-hop mote and gets a reply |
+| v0.1.2 | Root hardening | route lifetimes (`rpl_root:expire/2`), restart recovery (multicast DIS, DODAG version bump) | Routes of silent nodes expire; after an Erlang restart the nodes are back within about 30 s. (The old v0.1.2 goal, downlink by SRH to a multi-hop node, was met live in v0.1.0 and v0.1.1.) |
 | v0.2.0 | Application | `node_registry`, MQTT client | `mesh/rx`, `mesh/node`, `mesh/tx` work as in `lora_mesh` |
 | v0.2.1 | Dashboard | Yaws + htmx, talks to MQTT only | Topology tree in the browser, like Cooja's network view |
 | v0.3.0 | First real radios | `socat` setup script, docs | 3 dongles + 1 sniffer dongle; same tests as Cooja |

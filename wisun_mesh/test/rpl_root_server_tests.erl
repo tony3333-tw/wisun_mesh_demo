@@ -160,6 +160,54 @@ fake_udp() ->
     ok = gen_tcp:close(Radio),
     ok = gen_tcp:close(Listen).
 
+%% Route lifetime: with a 1 s lifetime advertised in the DIO, a DAO's
+%% route is gone a little over a second later
+fake_expiry_test_() ->
+    {timeout, 20, fun fake_expiry/0}.
+
+fake_expiry() ->
+    {ok, Listen} = gen_tcp:listen(0, [binary,
+                                      {active, false},
+                                      {reuseaddr, true}]),
+    {ok, Port} = inet:port(Listen),
+    {ok, Pid} = rpl_root_server:start_link({127, 0, 0, 1},
+                                           Port,
+                                           #{imin => 100,
+                                             doublings => 2,
+                                             default_lifetime => 1,
+                                             lifetime_unit => 1,
+                                             expire_check_ms => 100}),
+    {ok, Radio} = gen_tcp:accept(Listen, 2000),
+    {ok, _Asked} = gen_tcp:recv(Radio, 0, 2000),
+    ok = gen_tcp:send(Radio, slip_codec:encode(<<"!M", ?MAC/binary>>)),
+    {Dio, C1} = wait_for(Radio,
+                         slip_codec:new(),
+                         fun(P) -> kind(P) =:= dio end),
+    {ok, #{body := #{options := Opts}}} = icmpv6:decode(maps:get(payload, Dio)),
+    {dodag_config, Config} = lists:keyfind(dodag_config, 1, Opts),
+    ?assertMatch(#{default_lifetime := 1, lifetime_unit := 1}, Config),
+
+    ok = gen_tcp:send(Radio, slip_codec:encode(frame(dao(n(2), n(1), n(1), 1)))),
+    {_Ack, _C2} = wait_for(Radio, C1, fun(P) -> kind(P) =:= dao_ack end),
+    ?assertEqual(#{n(2) => n(1)}, rpl_root_server:parents(Pid)),
+    ?assertEqual(ok, wait_empty(Pid, 30)),
+
+    ok = rpl_root_server:stop(Pid),
+    ok = gen_tcp:close(Radio),
+    ok = gen_tcp:close(Listen).
+
+%% poll the parent table every 100 ms until it is empty
+wait_empty(_Pid, 0) ->
+    timeout;
+wait_empty(Pid, N) ->
+    case rpl_root_server:parents(Pid) of
+        Empty when map_size(Empty) =:= 0 ->
+            ok;
+        _ ->
+            timer:sleep(100),
+            wait_empty(Pid, N - 1)
+    end.
+
 %% the owner's 'DOWN' reaches the server a moment after it dies
 open_retry(Pid, Port, 0) ->
     rpl_root_server:udp_open(Pid, Port);
@@ -209,6 +257,9 @@ dao(Target, Root) ->
 %% DAO for Target with Parent as its transit; in non-storing mode it
 %% goes to the root
 dao(Target, Parent, Root) ->
+    dao(Target, Parent, Root, 30).
+
+dao(Target, Parent, Root, Lifetime) ->
     Msg = #{type => 155,
             code => 2,
             checksum => 0,
@@ -223,7 +274,7 @@ dao(Target, Parent, Root) ->
                                               flags => 0,
                                               path_control => 0,
                                               path_seq => 0,
-                                              path_lifetime => 30,
+                                              path_lifetime => Lifetime,
                                               parent => Parent}}]}},
     packet(Target, Root, icmpv6:encode(Target, Root, Msg)).
 

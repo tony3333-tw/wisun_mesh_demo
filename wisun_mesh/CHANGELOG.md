@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.1.2 (in progress)
+- rpl_root: route lifetimes. new/2 (default_lifetime, lifetime_unit in the DIO config; defaults 30 * 60 s), handle/3 with the time, expire/2; a route lasts lifetime * unit from its last DAO, 0xff never expires, as in Contiki-NG's rpl_process_dao.
+- rpl_root_server: removes expired routes every 10 s; options default_lifetime, lifetime_unit, expire_check_ms.
+- Verified: with a fake clock, expiry at exactly 30 * 60 s, refresh, infinite and partial expiry; without options the DIO is unchanged (captures still match); with a fake radio, a 1 s route is gone about 1 s later: 6 tests, 79 in total.
+
 ## v0.1.1
 - udp: encode/5 (datagram with its checksum to the final destination).
 - Verified: all 54 captured uplink datagrams re-encode byte for byte; a root -> node 4 reply decodes back with a correct checksum: 3 tests, 69 in total.
