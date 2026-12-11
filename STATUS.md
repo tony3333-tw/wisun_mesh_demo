@@ -4,16 +4,15 @@ _Updated with every commit. Plan: [ROADMAP.md](ROADMAP.md) · Details: [wisun_me
 
 ## Now
 
-**v0.1.2 ✅: root hardening**
+**v0.2.0 (in progress): node registry + MQTT**
 
 | Part | State |
 |---|---|
-| v0.1.2a: route lifetimes in `rpl_root` (`expire/2`, lifetime options) | ✅ routes expire after lifetime × unit (30 × 60 s by default), refresh, 0xFF never; DIO unchanged without options |
-| v0.1.2b: restart recovery (multicast DIS, listen, version bump) | ✅ a node still on version 240 means the first root DIO is 241; silence keeps 240 (fake radio) |
-| v0.1.2c: live checks (`rpl_root_live:run()` twice; `rpl_root_live:watch()`) | ✅ live run passed |
-| Live run (2026-12-11, `sim/br_cooja.csc`) | ✅ restart: all 3 nodes back in 31 s (first start: 52 s); 3-minute lifetime: mote 4 moved out of range, its route was gone at 04:00 (last DAO at 00:53), nodes 2 and 3 stayed |
+| v0.2.0a: route events (`rpl_root_server:subscribe/1`), `node_registry` (hops, first/last heard, reachable, JSON) | ✅ DAO → `{route, …}`, expiry or No-Path → `{gone, …}` (fake radio); registry and its JSON tested |
+| v0.2.0b: `wisun_mqtt` (emqtt): `mesh/node`, `mesh/rx`, `mesh/tx`, `mesh/status` | 🔄 next |
+| v0.2.0c: live with Cooja + Mosquitto (`mosquitto_sub -t 'mesh/#' -v`) | to do |
 
-Done before: **v0.1.1 ✅** (tag `v0.1.1`): UDP both ways; live, 15 `hello N` from the stock `rpl-udp` clients were echoed back. **v0.1.0 ✅** (tag `v0.1.0`): Erlang is the RPL root.
+Done before: **v0.1.2 ✅** (tag `v0.1.2`): root hardening; live, nodes back 31 s after a root restart, and a node out of range left the table 3 minutes after its last DAO. **v0.1.1 ✅** (tag `v0.1.1`): UDP both ways. **v0.1.0 ✅** (tag `v0.1.0`): Erlang is the RPL root.
 
 ## Works today
 
@@ -24,7 +23,8 @@ Done before: **v0.1.1 ✅** (tag `v0.1.1`): UDP both ways; live, 15 `hello N` fr
 - UDP at the root: an Erlang process opens a port and gets the datagrams sent to it; `udp_send` replies down a source route; live echo to stock `rpl-udp` clients (`rpl_udp_live:run().`)
 - Routes expire when a node stops refreshing its DAO; live, a node moved out of range left the table 3 minutes after its last DAO
 - After a restart the root asks first (multicast DIS), listens 10 s, and moves to a new DODAG version if the nodes still hold the old one; live, all 3 nodes were back in 31 s
-- 85 offline tests, 0 failures
+- Route events for subscribers, and a node registry with hops and JSON for `mesh/node/<addr>` (offline so far)
+- 93 offline tests, 0 failures
 
 ## How to check
 
@@ -39,4 +39,4 @@ rebar3 shell                       # live, with Cooja running sim/br_cooja.csc
 
 ## Next
 
-1. v0.2.0: node registry + MQTT (`mesh/rx`, `mesh/node`, `mesh/tx` as in `lora_mesh`)
+1. v0.2.0b: `wisun_mqtt` with emqtt, as in `lora_mesh`

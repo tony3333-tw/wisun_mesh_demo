@@ -14,6 +14,7 @@
          handle/2,
          handle/3,
          expire/2,
+         routes/1,
          listen/1,
          dis_packet/1,
          start/1,
@@ -104,6 +105,15 @@ dodag_id(#{dodag_id := Id}) ->
     Id.
 
 %% Target => parent, as learnt from DAOs
+%% Every route with its parent and when it expires (NowMs time base,
+%% or infinity); a refresh shows as a later expiry (v0.2.0a)
+-spec routes(state()) -> #{addr() => {addr(), integer() | infinity}}.
+routes(#{parents := Parents, expires := Expires}) ->
+    maps:map(fun(Target, Parent) ->
+                     {Parent, maps:get(Target, Expires, infinity)}
+             end,
+             Parents).
+
 -spec parents(state()) -> #{addr() => addr()}.
 parents(#{parents := Parents}) ->
     Parents.

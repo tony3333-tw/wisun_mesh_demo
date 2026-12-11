@@ -243,6 +243,58 @@ fake_restart() ->
     ok = gen_tcp:close(Radio),
     ok = gen_tcp:close(Listen).
 
+%% Route events: a subscriber hears each DAO as {route, ...} and each
+%% expiry or No-Path DAO as {gone, ...}
+fake_events_test_() ->
+    {timeout, 20, fun fake_events/0}.
+
+fake_events() ->
+    {ok, Listen} = gen_tcp:listen(0, [binary,
+                                      {active, false},
+                                      {reuseaddr, true}]),
+    {ok, Port} = inet:port(Listen),
+    {ok, Pid} = rpl_root_server:start_link({127, 0, 0, 1},
+                                           Port,
+                                           #{imin => 100,
+                                             doublings => 2,
+                                             default_lifetime => 2,
+                                             lifetime_unit => 1,
+                                             expire_check_ms => 100,
+                                             startup_ms => 50}),
+    ?assertEqual(ok, rpl_root_server:subscribe(Pid)),
+    {ok, Radio} = gen_tcp:accept(Listen, 2000),
+    {ok, _Asked} = gen_tcp:recv(Radio, 0, 2000),
+    ok = gen_tcp:send(Radio, slip_codec:encode(<<"!M", ?MAC/binary>>)),
+    {_Dio, _C1} = wait_for(Radio,
+                           slip_codec:new(),
+                           fun(P) -> kind(P) =:= dio end),
+
+    %% two DAOs: two route events, in order
+    ok = gen_tcp:send(Radio, slip_codec:encode(frame(dao(n(2), n(1), n(1), 2)))),
+    ?assertEqual({route, n(2), n(1)}, event(Pid)),
+    ok = gen_tcp:send(Radio, slip_codec:encode(frame(dao(n(3), n(2), n(1), 2)))),
+    ?assertEqual({route, n(3), n(2)}, event(Pid)),
+    %% a refresh of node 2 is a route event too
+    ok = gen_tcp:send(Radio, slip_codec:encode(frame(dao(n(2), n(1), n(1), 2)))),
+    ?assertEqual({route, n(2), n(1)}, event(Pid)),
+    %% No-Path DAO for node 3
+    ok = gen_tcp:send(Radio, slip_codec:encode(frame(dao(n(3), n(2), n(1), 0)))),
+    ?assertEqual({gone, n(3)}, event(Pid)),
+    %% node 2 stops refreshing: gone after its 2 s lifetime
+    ?assertEqual({gone, n(2)}, event(Pid)),
+
+    ok = rpl_root_server:stop(Pid),
+    ok = gen_tcp:close(Radio),
+    ok = gen_tcp:close(Listen).
+
+event(Pid) ->
+    receive
+        {rpl_root, Pid, Event} ->
+            Event
+    after 5000 ->
+            timeout
+    end.
+
 %% the owner's 'DOWN' reaches the server a moment after it dies
 open_retry(Pid, Port, 0) ->
     rpl_root_server:udp_open(Pid, Port);

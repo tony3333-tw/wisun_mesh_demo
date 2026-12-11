@@ -13,6 +13,7 @@
          udp_open/2,
          udp_close/2,
          udp_send/5,
+         subscribe/1,
          stop/1]).
 
 -export([init/1,
@@ -75,6 +76,14 @@ udp_close(Pid, Port) ->
 udp_send(Pid, Dst, SrcPort, DstPort, Data) ->
     gen_server:call(Pid, {udp_send, Dst, SrcPort, DstPort, Data}).
 
+%% The calling process gets route events until it dies (v0.2.0a):
+%%   {rpl_root, Pid, {route, Target, Parent}}  on a new route, a new
+%%                                             parent or a refresh (DAO)
+%%   {rpl_root, Pid, {gone, Target}}           on expiry or a No-Path DAO
+-spec subscribe(pid()) -> ok.
+subscribe(Pid) ->
+    gen_server:call(Pid, {subscribe, self()}).
+
 stop(Pid) ->
     gen_server:stop(Pid).
 
@@ -95,7 +104,8 @@ init({Host, Port, Opts}) ->
            gen => 0,
            ping_seq => 0,
            pings => #{},
-           udp => br_udp:new()}}.
+           udp => br_udp:new(),
+           subscribers => []}}.
 
 handle_call(parents, _From, #{root := undefined} = S) ->
     {reply, #{}, S};
@@ -114,6 +124,14 @@ handle_call({udp_open, Port, Owner}, _From, #{udp := Reg} = S) ->
             {reply, ok, S#{udp := Reg1}};
         {error, in_use} = Error ->
             {reply, Error, S}
+    end;
+handle_call({subscribe, Sub}, _From, #{subscribers := Subs} = S) ->
+    case lists:member(Sub, Subs) of
+        true ->
+            {reply, ok, S};
+        false ->
+            _ = erlang:monitor(process, Sub),
+            {reply, ok, S#{subscribers := [Sub | Subs]}}
     end;
 handle_call({udp_close, Port}, _From, #{udp := Reg} = S) ->
     {reply, ok, S#{udp := br_udp:close(Port, Reg)}};
@@ -198,12 +216,15 @@ handle_info(expire_routes, #{expire_ms := ExpireMs} = S) ->
             {noreply, S};
         #{root := Root} ->
             {_Gone, Root1} = rpl_root:expire(now_ms(), Root),
-            {noreply, S#{root := Root1}}
+            {noreply, notify(Root, S#{root := Root1})}
     end;
 
 %% a UDP port owner has died: its ports close
-handle_info({'DOWN', _Ref, process, Pid, _Reason}, #{udp := Reg} = S) ->
-    {noreply, S#{udp := br_udp:down(Pid, Reg)}};
+%% (or a subscriber has died: it gets no more events)
+handle_info({'DOWN', _Ref, process, Pid, _Reason},
+            #{udp := Reg, subscribers := Subs} = S) ->
+    {noreply, S#{udp := br_udp:down(Pid, Reg),
+                 subscribers := lists:delete(Pid, Subs)}};
 handle_info(_Other, S) ->
     {noreply, S}.
 
@@ -219,7 +240,24 @@ rx(Packet, #{root := Root} = S) ->
     ok = udp_in(Packet, S),
     S1 = echo_reply(Packet, S),
     {Actions, Root1} = rpl_root:handle(Packet, now_ms(), Root),
-    lists:foldl(fun action/2, S1#{root := Root1}, Actions).
+    S2 = lists:foldl(fun action/2, S1#{root := Root1}, Actions),
+    notify(Root, S2).
+
+%% Tell the subscribers what changed in the routes between the root
+%% state Before and the current one
+notify(_Before, #{subscribers := []} = S) ->
+    S;
+notify(Before, #{root := After, subscribers := Subs} = S) ->
+    Events = route_events(rpl_root:routes(Before), rpl_root:routes(After)),
+    [Sub ! {rpl_root, self(), Event} || Sub <- Subs, Event <- Events],
+    S.
+
+route_events(Old, New) ->
+    Changed = [{route, T, P} || {T, {P, _At} = Route} <- lists:sort(maps:to_list(New)),
+                                maps:get(T, Old, none) =/= Route],
+    Gone = [{gone, T} || T <- lists:sort(maps:keys(Old)),
+                         not maps:is_key(T, New)],
+    Changed ++ Gone.
 
 action({send, Packet}, S) ->
     send(Packet, S),

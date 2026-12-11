@@ -177,6 +177,18 @@ listen_dis_test() ->
     St2 = rpl_root:start(St),
     ?assertEqual({[], St2}, rpl_root:handle(node_dio(250, n(1)), St2)).
 
+%% routes/1: parent and expiry per target; a refresh moves the expiry
+routes_test() ->
+    St0 = rpl_root:new(?BR),
+    {_, St1} = rpl_root:handle(dao(n(2), n(1), 30, false), 0, St0),
+    {_, St2} = rpl_root:handle(dao(n(3), n(2), 16#ff, false), 0, St1),
+    ?assertEqual(#{n(2) => {n(1), 1800000},
+                   n(3) => {n(2), infinity}},
+                 rpl_root:routes(St2)),
+    {_, St3} = rpl_root:handle(dao(n(2), n(1), 30, false), 5000, St2),
+    ?assertEqual({n(1), 1805000}, maps:get(n(2), rpl_root:routes(St3))),
+    ?assertEqual(#{}, rpl_root:routes(St0)).
+
 %%% helpers
 
 version_after(Versions) ->

@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.2.0 (in progress)
+- rpl_root: routes/1 (target -> {parent, expiry}).
+- rpl_root_server: subscribe/1; the subscriber gets {rpl_root, Pid, {route, Target, Parent}} for each DAO (new route, new parent or refresh) and {rpl_root, Pid, {gone, Target}} for each expiry or No-Path DAO; a subscriber that dies is dropped.
+- node_registry: the nodes as pure functions (new/1, route/4, gone/3, get/2, addrs/2, hops/2, to_map/2, to_json/2): first_seen, last_heard, reachable, hops along reachable parents; JSON for mesh/node/<addr> with the OTP 27 json module.
+- Verified: registry (hops 1/2/3, refresh, parent change, gone and back, JSON), routes/1, and with a fake radio route events for 2 DAOs, a refresh, a No-Path DAO and a 2 s expiry: 8 tests, 93 in total.
+
 ## v0.1.2
 - rpl_root: route lifetimes. new/2 (default_lifetime, lifetime_unit in the DIO config; defaults 30 * 60 s), handle/3 with the time, expire/2; a route lasts lifetime * unit from its last DAO, 0xff never expires, as in Contiki-NG's rpl_process_dao.
 - rpl_root_server: removes expired routes every 10 s; options default_lifetime, lifetime_unit, expire_check_ms.
