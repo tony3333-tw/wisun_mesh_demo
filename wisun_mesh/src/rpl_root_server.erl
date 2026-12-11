@@ -1,5 +1,6 @@
 %%% The RPL root as a running process: br_radio for the radio,
-%%% rpl_root for the decisions, trickle for when to send DIOs.
+%%% rpl_root for the decisions, trickle for when to send DIOs,
+%%% br_udp for which Erlang process owns which UDP port.
 -module(rpl_root_server).
 
 -behaviour(gen_server).
@@ -9,6 +10,9 @@
          parents/1,
          ping/2,
          ping/3,
+         udp_open/2,
+         udp_close/2,
+         udp_send/5,
          stop/1]).
 
 -export([init/1,
@@ -46,6 +50,24 @@ ping(Pid, Dst) ->
 ping(Pid, Dst, TimeoutMs) ->
     gen_server:call(Pid, {ping, Dst, TimeoutMs}, TimeoutMs + 1000).
 
+%% The calling process owns UDP Port at the root: each datagram to
+%% the root's address on that port comes as
+%% {udp, Src, SrcPort, DstPort, Data}. The port closes when the
+%% owner dies.
+-spec udp_open(pid(), 0..16#ffff) -> ok | {error, in_use}.
+udp_open(Pid, Port) ->
+    gen_server:call(Pid, {udp_open, Port, self()}).
+
+-spec udp_close(pid(), 0..16#ffff) -> ok.
+udp_close(Pid, Port) ->
+    gen_server:call(Pid, {udp_close, Port}).
+
+%% A UDP datagram from the root's address to Dst, down a source route
+-spec udp_send(pid(), <<_:128>>, 0..16#ffff, 0..16#ffff, binary()) ->
+          ok | {error, no_root | no_route}.
+udp_send(Pid, Dst, SrcPort, DstPort, Data) ->
+    gen_server:call(Pid, {udp_send, Dst, SrcPort, DstPort, Data}).
+
 stop(Pid) ->
     gen_server:stop(Pid).
 
@@ -60,12 +82,40 @@ init({Host, Port, Opts}) ->
                                   maps:get(doublings, Opts, 8)),
            gen => 0,
            ping_seq => 0,
-           pings => #{}}}.
+           pings => #{},
+           udp => br_udp:new()}}.
 
 handle_call(parents, _From, #{root := undefined} = S) ->
     {reply, #{}, S};
 handle_call(parents, _From, #{root := Root} = S) ->
     {reply, rpl_root:parents(Root), S};
+handle_call({udp_open, Port, Owner}, _From, #{udp := Reg} = S) ->
+    case br_udp:open(Port, Owner, Reg) of
+        {ok, Reg1} ->
+            %% one monitor per owner, set at its first port
+            _ = case br_udp:ports(Owner, Reg) of
+                    [] ->
+                        erlang:monitor(process, Owner);
+                    _ ->
+                        ok
+                end,
+            {reply, ok, S#{udp := Reg1}};
+        {error, in_use} = Error ->
+            {reply, Error, S}
+    end;
+handle_call({udp_close, Port}, _From, #{udp := Reg} = S) ->
+    {reply, ok, S#{udp := br_udp:close(Port, Reg)}};
+handle_call({udp_send, _Dst, _SrcPort, _DstPort, _Data}, _From,
+            #{root := undefined} = S) ->
+    {reply, {error, no_root}, S};
+handle_call({udp_send, Dst, SrcPort, DstPort, Data}, _From, #{root := Root} = S) ->
+    case rpl_root:route(Dst, Root) of
+        {ok, Path} ->
+            send(udp_packet(Path, SrcPort, DstPort, Data, Root), S),
+            {reply, ok, S};
+        error ->
+            {reply, {error, no_route}, S}
+    end;
 handle_call({ping, _Dst, _TimeoutMs}, _From, #{root := undefined} = S) ->
     {reply, {error, no_root}, S};
 handle_call({ping, Dst, TimeoutMs}, From, S) ->
@@ -118,6 +168,10 @@ handle_info({ping_timeout, Seq}, #{pings := Pings} = S) ->
         error ->
             {noreply, S}
     end;
+
+%% a UDP port owner has died: its ports close
+handle_info({'DOWN', _Ref, process, Pid, _Reason}, #{udp := Reg} = S) ->
+    {noreply, S#{udp := br_udp:down(Pid, Reg)}};
 handle_info(_Other, S) ->
     {noreply, S}.
 
@@ -130,6 +184,7 @@ terminate(_Reason, #{radio := Radio}) ->
 rx(_Packet, #{root := undefined} = S) ->
     S;
 rx(Packet, #{root := Root} = S) ->
+    ok = udp_in(Packet, S),
     S1 = echo_reply(Packet, S),
     {Actions, Root1} = rpl_root:handle(Packet, Root),
     lists:foldl(fun action/2, S1#{root := Root1}, Actions).
@@ -151,6 +206,30 @@ start_interval(#{trickle := T, gen := Gen0} = S) ->
 send(Packet, #{radio := Radio}) ->
     _ = spawn(fun() -> br_radio:send(Radio, Packet) end),
     ok.
+
+%%% UDP
+
+udp_in(Packet, #{root := Root, udp := Reg}) ->
+    case br_udp:rx(Packet, rpl_root:dodag_id(Root), Reg) of
+        {deliver, Owner, Msg} ->
+            Owner ! Msg,
+            ok;
+        drop ->
+            ok
+    end.
+
+udp_packet(Path, SrcPort, DstPort, Data, Root) ->
+    Src = rpl_root:dodag_id(Root),
+    Final = lists:last(Path),
+    {FirstHop, Srh} = rpl_srh:encode(Path),
+    #{traffic_class => 0,
+      flow_label => 0,
+      hop_limit => 64,
+      src => Src,
+      dst => FirstHop,
+      ext => [{routing, Srh}],
+      next_header => 17,
+      payload => udp:encode(Src, Final, SrcPort, DstPort, Data)}.
 
 %%% ping
 

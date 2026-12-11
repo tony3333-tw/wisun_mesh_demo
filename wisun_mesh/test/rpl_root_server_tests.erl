@@ -63,6 +63,115 @@ fake_radio() ->
     ok = gen_tcp:close(Radio),
     ok = gen_tcp:close(Listen).
 
+%% UDP through the root: delivery to the port owner, and downlink
+%% by source route
+fake_udp_test_() ->
+    {timeout, 20, fun fake_udp/0}.
+
+fake_udp() ->
+    {ok, Listen} = gen_tcp:listen(0, [binary,
+                                      {active, false},
+                                      {reuseaddr, true}]),
+    {ok, Port} = inet:port(Listen),
+    {ok, Pid} = rpl_root_server:start_link({127, 0, 0, 1},
+                                           Port,
+                                           #{imin => 100, doublings => 2}),
+    {ok, Radio} = gen_tcp:accept(Listen, 2000),
+    {ok, _Asked} = gen_tcp:recv(Radio, 0, 2000),
+
+    %% ports can be opened before the root exists; sending cannot
+    ?assertEqual(ok, rpl_root_server:udp_open(Pid, 5678)),
+    ?assertEqual({error, no_root},
+                 rpl_root_server:udp_send(Pid, n(2), 5678, 8765, <<"x">>)),
+
+    %% another process cannot take 5678
+    Self = self(),
+    _ = spawn_link(fun() -> Self ! {other, rpl_root_server:udp_open(Pid, 5678)} end),
+    receive
+        {other, Other} ->
+            ?assertEqual({error, in_use}, Other)
+    after 2000 ->
+            ?assert(false)
+    end,
+
+    %% become the root; nodes 2, 3, 4 join as a chain 1 <- 2 <- 3 <- 4
+    ok = gen_tcp:send(Radio, slip_codec:encode(<<"!M", ?MAC/binary>>)),
+    {_Dio, C1} = wait_for(Radio,
+                          slip_codec:new(),
+                          fun(P) -> kind(P) =:= dio end),
+    ok = gen_tcp:send(Radio, slip_codec:encode(frame(dao(n(2), n(1))))),
+    ok = gen_tcp:send(Radio, slip_codec:encode(frame(dao(n(3), n(2), n(1))))),
+    ok = gen_tcp:send(Radio, slip_codec:encode(frame(dao(n(4), n(3), n(1))))),
+    {_Ack, C2} = wait_for(Radio,
+                          C1,
+                          fun(P) ->
+                                  kind(P) =:= dao_ack
+                                      andalso icmpv6:final_dst(P) =:= n(4)
+                          end),
+    ?assertEqual(#{n(2) => n(1), n(3) => n(2), n(4) => n(3)},
+                 rpl_root_server:parents(Pid)),
+
+    %% uplink: "hello 0" from node 4 to a closed port is dropped,
+    %% "hello 1" to 5678 reaches this process
+    ok = gen_tcp:send(Radio, slip_codec:encode(frame(hello(n(4), 9999, <<"hello 0">>)))),
+    ok = gen_tcp:send(Radio, slip_codec:encode(frame(hello(n(4), 5678, <<"hello 1">>)))),
+    receive
+        {udp, _, _, _, _} = Up ->
+            ?assertEqual({udp, n(4), 8765, 5678, <<"hello 1">>}, Up)
+    after 3000 ->
+            ?assert(false)
+    end,
+
+    %% downlink: the reply to node 4 goes to node 2 first, with a
+    %% source route ending at node 4 and a right checksum
+    ?assertEqual(ok, rpl_root_server:udp_send(Pid, n(4), 5678, 8765, <<"hello 1">>)),
+    {Down, _C3} = wait_for(Radio, C2, fun(P) -> maps:get(next_header, P) =:= 17 end),
+    ?assertEqual(n(1), maps:get(src, Down)),
+    ?assertEqual(n(2), maps:get(dst, Down)),
+    ?assertEqual(n(4), icmpv6:final_dst(Down)),
+    ?assert(udp:checksum_ok(Down)),
+    ?assertEqual({ok, #{src_port => 5678,
+                        dst_port => 8765,
+                        length => 15,
+                        checksum => udp:checksum(n(1), n(4), maps:get(payload, Down)),
+                        data => <<"hello 1">>}},
+                 udp:decode(maps:get(payload, Down))),
+    ?assertEqual({error, no_route},
+                 rpl_root_server:udp_send(Pid, n(9), 5678, 8765, <<"x">>)),
+
+    %% close: then another process can open the port; when it dies,
+    %% the port is free again
+    ?assertEqual(ok, rpl_root_server:udp_close(Pid, 5678)),
+    Owner = spawn(fun() ->
+                          Self ! {opened, rpl_root_server:udp_open(Pid, 5678)},
+                          receive stop -> ok end
+                  end),
+    receive
+        {opened, Opened} ->
+            ?assertEqual(ok, Opened)
+    after 2000 ->
+            ?assert(false)
+    end,
+    ?assertEqual({error, in_use}, rpl_root_server:udp_open(Pid, 5678)),
+    Owner ! stop,
+    ?assertEqual(ok, open_retry(Pid, 5678, 20)),
+
+    ok = rpl_root_server:stop(Pid),
+    ok = gen_tcp:close(Radio),
+    ok = gen_tcp:close(Listen).
+
+%% the owner's 'DOWN' reaches the server a moment after it dies
+open_retry(Pid, Port, 0) ->
+    rpl_root_server:udp_open(Pid, Port);
+open_retry(Pid, Port, N) ->
+    case rpl_root_server:udp_open(Pid, Port) of
+        ok ->
+            ok;
+        {error, in_use} ->
+            timer:sleep(10),
+            open_retry(Pid, Port, N - 1)
+    end.
+
 %%% the radio side
 
 %% read "!S" commands until one carries a packet for which Pred is true
@@ -95,6 +204,11 @@ kind(_) ->
     none.
 
 dao(Target, Root) ->
+    dao(Target, Root, Root).
+
+%% DAO for Target with Parent as its transit; in non-storing mode it
+%% goes to the root
+dao(Target, Parent, Root) ->
     Msg = #{type => 155,
             code => 2,
             checksum => 0,
@@ -110,8 +224,13 @@ dao(Target, Root) ->
                                               path_control => 0,
                                               path_seq => 0,
                                               path_lifetime => 30,
-                                              parent => Root}}]}},
+                                              parent => Parent}}]}},
     packet(Target, Root, icmpv6:encode(Target, Root, Msg)).
+
+%% a stock rpl-udp client datagram: from port 8765 to the root
+hello(Src, DstPort, Data) ->
+    Payload = udp:encode(Src, n(1), 8765, DstPort, Data),
+    (packet(Src, n(1), Payload))#{next_header := 17}.
 
 echo_reply(Id, Seq, Data) ->
     Msg = #{type => 129,
