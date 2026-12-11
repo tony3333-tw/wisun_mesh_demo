@@ -1,0 +1,16 @@
+{application, wisun_store, [
+    {description, "wisun_mesh's MQTT topics kept in Mnesia"},
+    {vsn, "0.1.0"},
+    {registered, []},
+    {applications, [
+        kernel,
+        stdlib,
+        emqtt
+    ]},
+    %% mnesia is not listed: wisun_store_db:init/1 starts it, after
+    %% making the disc schema
+    {env, []},
+    {modules, []},
+    {licenses, ["Apache-2.0"]},
+    {links, []}
+ ]}.

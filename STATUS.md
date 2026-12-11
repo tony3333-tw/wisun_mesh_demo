@@ -9,8 +9,8 @@ _Updated with every commit. Plan: [ROADMAP.md](ROADMAP.md) · Details: [wisun_me
 | Part | State |
 |---|---|
 | v0.2.1a: MQTT prefix `mesh/` → `wisun/` (wisun_mesh and `lora_mesh` share one broker) | ✅ default prefix and comments; tests unchanged in number |
-| v0.2.1b: `wisun_store` (second Erlang node): `wisun/#` → Mnesia (`wisun_node`, `wisun_rx` last 15 000, `wisun_status`) | 🔄 next |
-| v0.2.1c: live: Cooja → wisun_mesh → Mosquitto → wisun_store → Mnesia | to do |
+| v0.2.1b: `wisun_store` (second Erlang node): `wisun/#` → Mnesia (`wisun_node`, `wisun_rx` last 15 000, `wisun_status`) | ✅ new app `wisun_store/`; 5 tests with `ram_copies`: node rows, rx rows newest first, trimming, status, ignored topics |
+| v0.2.1c: live: Cooja → wisun_mesh → Mosquitto → wisun_store → Mnesia | 🔄 next |
 
 Done before: **v0.2.0 ✅** (tag `v0.2.0`): node registry + MQTT; live with Cooja and Mosquitto, nodes with hops 1, 2, 3, `hello N` received, sends answered on the motes. **v0.1.2 ✅** (tag `v0.1.2`): root hardening; live, nodes back 31 s after a root restart, and a node out of range left the table 3 minutes after its last DAO. **v0.1.1 ✅** (tag `v0.1.1`): UDP both ways. **v0.1.0 ✅** (tag `v0.1.0`): Erlang is the RPL root.
 
@@ -24,11 +24,13 @@ Done before: **v0.2.0 ✅** (tag `v0.2.0`): node registry + MQTT; live with Cooj
 - Routes expire when a node stops refreshing its DAO; live, a node moved out of range left the table 3 minutes after its last DAO
 - After a restart the root asks first (multicast DIS), listens 10 s, and moves to a new DODAG version if the nodes still hold the old one; live, all 3 nodes were back in 31 s
 - MQTT, as in `lora_mesh` but under `wisun/`: `wisun/node/<addr>` (retained, with hops), `wisun/rx/<addr>`, `wisun/tx` and `wisun/status`; live with Cooja and Mosquitto (`wisun_mqtt_live:start().`)
-- 99 offline tests, 0 failures
+- `wisun_store`, a separate app: `wisun/#` → Mnesia on its own named node (offline so far)
+- 99 offline tests in `wisun_mesh` and 5 in `wisun_store`, 0 failures
 
 ## How to check
 
 ```bash
+cd wisun_store && rebar3 eunit && cd ..   # wisun_store's offline tests
 cd wisun_mesh
 rebar3 eunit                       # offline tests
 rebar3 shell                       # live, with Cooja running sim/br_cooja.csc
@@ -43,5 +45,5 @@ Watch MQTT with `mosquitto_sub -h localhost -t 'wisun/#' -v`; send with
 
 ## Next
 
-1. v0.2.1b: `wisun_store`, MQTT → Mnesia, on a second Erlang node
+1. v0.2.1c: live run of `wisun_store` next to `wisun_mqtt_live`, then tag v0.2.1
 2. v0.2.2: your Yaws 2.2.0 on port 18000 reading Mnesia

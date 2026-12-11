@@ -2,6 +2,8 @@
 
 ## v0.2.1 (in progress)
 - wisun_mqtt: the default MQTT prefix is now wisun (wisun/node, wisun/rx, wisun/tx, wisun/status), so wisun_mesh and lora_mesh (mesh/) can share one broker; comments in wisun_mqtt, wisun_mqtt_live, node_registry and the tests follow. The v0.2.0 live run used mesh/.
+- wisun_store (new app, wisun_store/ next to wisun_mesh/): subscribes to wisun/# and keeps it in Mnesia on its own named Erlang node; talks to wisun_mesh only through the broker. Records in include/wisun_store.hrl (for the .yaws pages later): wisun_node (one row per node), wisun_rx (ordered_set, one row per message, key {Microseconds, Unique}, the oldest deleted beyond 15 000 in total), wisun_status. wisun_store_db (init/1 for disc_copies or ram_copies, handle/3, nodes/0, rx/1 newest first, rx_count/0, status/0), wisun_store (gen_server, emqtt), wisun_store_live (start/0, nodes/0, rx/1, count/0, stop/0). Same emqtt pins, rebar.config.script, .tool-versions and rebar.lock as wisun_mesh.
+- Verified: wisun_store's 5 tests with ram_copies (node rows, rx rows, trimming at a limit of 5, status, ignored topics and bad JSON); wisun_mesh's 99 tests unchanged.
 
 ## v0.2.0
 - rpl_root: routes/1 (target -> {parent, expiry}).
