@@ -1,11 +1,13 @@
 # Changelog
 
-## v0.1.1 (in progress)
+## v0.1.1
 - udp: encode/5 (datagram with its checksum to the final destination).
 - Verified: all 54 captured uplink datagrams re-encode byte for byte; a root -> node 4 reply decodes back with a correct checksum: 3 tests, 69 in total.
 - br_udp: UDP port registry as pure functions (new/0, open/3, close/2, owner/2, ports/2, down/2) and rx/3: UDP to the root's address on an open port, with a right checksum, goes to the port's owner; anything else is dropped.
 - rpl_root_server: udp_open/2, udp_close/2, udp_send/5 (downlink by source route); a port closes when its owner dies.
 - Verified: all 54 captured "hello N" datagrams reach the owner of 5678; with a fake radio, an uplink datagram reaches its owner, one to a closed port is dropped, and a reply to node 4 goes out to node 2 with a source route ending at node 4: 4 tests, 73 in total.
+- rpl_udp_live: run/0, an echo server on UDP 5678 like Contiki-NG's udp-server, for sim/br_cooja_udp.csc.
+- Verified live in Cooja: 15 "hello N" from nodes 2, 3, 4 echoed back down source routes; every one printed "Received response" on its node, and the nodes' Rx counts (7, 5, 3) match the echoes sent.
 
 ## v0.1.0
 - icmpv6: encode/1, encode/3 (echo, DIS, DIO, DAO, DAO-ACK, all RPL options; checksum to the final destination).
