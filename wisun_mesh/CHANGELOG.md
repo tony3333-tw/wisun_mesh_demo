@@ -1,12 +1,14 @@
 # Changelog
 
-## v0.1.2 (in progress)
+## v0.1.2
 - rpl_root: route lifetimes. new/2 (default_lifetime, lifetime_unit in the DIO config; defaults 30 * 60 s), handle/3 with the time, expire/2; a route lasts lifetime * unit from its last DAO, 0xff never expires, as in Contiki-NG's rpl_process_dao.
 - rpl_root_server: removes expired routes every 10 s; options default_lifetime, lifetime_unit, expire_check_ms.
 - Verified: with a fake clock, expiry at exactly 30 * 60 s, refresh, infinite and partial expiry; without options the DIO is unchanged (captures still match); with a fake radio, a 1 s route is gone about 1 s later: 6 tests, 79 in total.
 - rpl_root: restart recovery. listen/1, dis_packet/1, start/1: while listening the root ignores DIS and notes the newest version of its DODAG in the nodes' DIOs; start/1 moves to the next version if the nodes are on ours or a newer one (a global repair), and keeps the version otherwise. lollipop_inc/1, lollipop_greater/2 as in Contiki-NG.
 - rpl_root_server: on the MAC, a multicast DIS, then startup_ms (10 s) of listening before the first DIO.
 - Verified: lollipop wrap (255 -> 0), version rules, an unchanged DIO for a new network; with a fake radio, a node DIO with version 240 during the window gives a first root DIO with version 241: 6 tests, 85 in total.
+- rpl_root_live: watch/0 (and watch/4): a root with a 3-minute route lifetime that prints the parent table each time it changes, for 480 s; run/0 comment explains the restart check.
+- Verified live in Cooja (sim/br_cooja.csc): run/0 twice in the same simulation, the second root moved to a new version and all 3 nodes were back in 31 s (first start: 52 s); with watch/0, mote 4 moved out of range of mote 3 kept running but its route was gone at 04:00, 3 minutes after its last DAO at 00:53, while nodes 2 and 3 stayed.
 
 ## v0.1.1
 - udp: encode/5 (datagram with its checksum to the final destination).
