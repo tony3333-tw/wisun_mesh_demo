@@ -1,0 +1,4 @@
+<erl>
+out(_A) ->
+    {html, wisun_web_html:rx(wisun_store_db:rx(20), erlang:system_time(second))}.
+</erl>

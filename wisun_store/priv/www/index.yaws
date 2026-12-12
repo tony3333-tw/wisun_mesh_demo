@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>wisun_mesh</title>
+<script src="https://cdn.jsdelivr.net/npm/htmx.org@1.9.12/dist/htmx.min.js"></script>
+<style>
+  body { font-family: sans-serif; margin: 1.5em; color: #222; }
+  h1 { margin-bottom: 0.2em; }
+  h2 { margin-top: 1.4em; font-size: 1.1em; }
+  table { border-collapse: collapse; }
+  th, td { border-bottom: 1px solid #ddd; padding: 0.3em 0.8em; text-align: left; }
+  th { background: #f4f4f4; }
+  tr.unreachable td { color: #999; }
+  .status.online { color: #1a7f37; }
+  .status.offline { color: #b42318; }
+  .empty, .status.unknown { color: #777; }
+  .sent { color: #1a7f37; }
+  .notsent { color: #b42318; }
+  .data { font-family: monospace; }
+</style>
+</head>
+<body>
+<h1>wisun_mesh</h1>
+<div id="status" hx-get="/status.yaws" hx-trigger="load, every 5s"></div>
+
+<h2>Nodes</h2>
+<div id="nodes" hx-get="/nodes.yaws" hx-trigger="load, every 5s"></div>
+
+<h2>Send a message</h2>
+<form hx-post="/send.yaws" hx-target="#sent">
+  <select name="to">
+<erl>
+out(_A) ->
+    {html, [["<option>", wisun_web_html:escape(Id), "</option>\n"]
+            || {wisun_node, Id, _Mac, _Parent, _Hops, _First, _Last, true}
+                   <- wisun_store_db:nodes()]}.
+</erl>
+  </select>
+  <input name="text" size="40" placeholder="hi from the web">
+  <button type="submit">Send</button>
+</form>
+<div id="sent"></div>
+
+<h2>Latest messages</h2>
+<div id="rx" hx-get="/rx.yaws" hx-trigger="load, every 5s"></div>
+</body>
+</html>

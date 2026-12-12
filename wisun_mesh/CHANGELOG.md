@@ -1,10 +1,14 @@
 # Changelog
 
-## v0.2.2 (in progress)
+## v0.2.2
 - Decided: Yaws runs inside wisun_store's node (embedded, yaws:start_embedded/4, no yaws.conf); the .yaws pages read Mnesia locally. Yaws is the user's own build of tag yaws-2.2.0 (rebar3, with the pc plugin moved from v1.11.0 to v1.15.0 so it builds on OTP 27).
 - wisun_web_html: the page's HTML as pure functions (status/2, nodes/2, rx/2, ago/2, escape/1); every value from the mesh is escaped.
 - wisun_store: registered as wisun_store; send/2 publishes {"to", "text"} on wisun/tx (errors: empty, not_connected); tx_json/2.
 - Verified: 6 tests (escaping incl. UTF-8, ago, status, node table, message table, wisun/tx JSON); wisun_store 11 tests in total.
+- wisun_web: start/0,1 finds the user's Yaws build (default ~/ddyw/yw27343/_build/default/lib/yaws/ebin, or yaws_ebin in config/sys.config) and starts Yaws embedded on port 18000 (web_port), serving priv/www, logs in yaws_logs/; stop/0. Without Yaws, {error, {no_yaws, Path}} and the store runs on.
+- priv/www: index.yaws (htmx 1.9.12 from jsDelivr, status, nodes, send form with the reachable nodes, latest messages), status.yaws, nodes.yaws, rx.yaws (refreshed every 5 s), send.yaws (calls wisun_store:send/2).
+- wisun_store_live: start/0 also starts the web page; stop/0 stops both.
+- Verified live (sim/br_cooja_udp.csc, wisun_mqtt_live, wisun_store_live on wisun_store@ada): Yaws on 0.0.0.0:18000; the page showed status, nodes and messages and refreshed by itself; a message sent from the page reached node 4 ("Received response 'hi from xxx444'").
 
 ## v0.2.1
 - wisun_mqtt: the default MQTT prefix is now wisun (wisun/node, wisun/rx, wisun/tx, wisun/status), so wisun_mesh and lora_mesh (mesh/) can share one broker; comments in wisun_mqtt, wisun_mqtt_live, node_registry and the tests follow. The v0.2.0 live run used mesh/.

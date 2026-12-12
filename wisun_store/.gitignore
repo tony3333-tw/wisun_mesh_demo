@@ -22,3 +22,5 @@ rebar3.crashdump
 # Mnesia data of the live runs (config/sys.config)
 mnesia_data/
 Mnesia.*
+# Yaws's logs of the live runs (wisun_web)
+yaws_logs/

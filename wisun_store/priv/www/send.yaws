@@ -1,0 +1,22 @@
+<erl>
+out(A) ->
+    To = value(yaws_api:postvar(A, "to")),
+    Text = value(yaws_api:postvar(A, "text")),
+    case catch wisun_store:send(To, Text) of
+        ok ->
+            {html, ["<p class=\"sent\">Sent to ", wisun_web_html:escape(To), "</p>"]};
+        {error, Reason} ->
+            {html, ["<p class=\"notsent\">Not sent: ", reason(Reason), "</p>"]};
+        {'EXIT', Reason} ->
+            {html, ["<p class=\"notsent\">Not sent: ", reason(Reason), "</p>"]}
+    end.
+
+%% a form field as a trimmed binary; a missing field is empty
+value({ok, V}) ->
+    string:trim(list_to_binary(V));
+value(_) ->
+    <<>>.
+
+reason(Reason) ->
+    wisun_web_html:escape(iolist_to_binary(io_lib:format("~p", [Reason]))).
+</erl>

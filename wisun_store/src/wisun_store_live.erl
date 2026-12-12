@@ -7,11 +7,12 @@
 %%%   cd ~/ddwisun/wisun_mesh_demo/wisun_store
 %%%   rebar3 shell --sname wisun_store
 %%%
-%%%   wisun_store_live:start().    Mnesia tables in mnesia_data/, MQTT in
+%%%   wisun_store_live:start().    Mnesia tables in mnesia_data/, MQTT in,
+%%%                                and the web page on http://localhost:18000
 %%%   wisun_store_live:nodes().    wisun_node: one line per node
 %%%   wisun_store_live:rx(10).     wisun_rx: the 10 newest messages
 %%%   wisun_store_live:count().    how many messages are kept (at most 15 000)
-%%%   wisun_store_live:stop().     the tables stay on disk
+%%%   wisun_store_live:stop().     web page and store stop; the tables stay on disk
 -module(wisun_store_live).
 
 -include("wisun_store.hrl").
@@ -36,6 +37,15 @@ start() ->
             persistent_term:put(?KEY, Pid),
             io:format("wisun_store on ~p, Mnesia in ~s~n",
                       [node(), mnesia:system_info(directory)]),
+            case wisun_web:start() of
+                {ok, Port} ->
+                    io:format("web page: open http://localhost:~p~n", [Port]);
+                {error, {no_yaws, Ebin}} ->
+                    io:format("no web page: Yaws not found in ~s~n"
+                              "(set yaws_ebin in config/sys.config)~n", [Ebin]);
+                {error, Reason} ->
+                    io:format("no web page: ~p~n", [Reason])
+            end,
             ok;
         {_, _Pid} ->
             {error, already_started}
@@ -69,6 +79,7 @@ stop() ->
         undefined ->
             {error, not_started};
         Pid ->
+            _ = wisun_web:stop(),
             ok = wisun_store:stop(Pid),
             _ = persistent_term:erase(?KEY),
             ok
