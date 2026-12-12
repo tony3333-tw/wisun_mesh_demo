@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.2.3 (in progress)
+- wisun_web_html: topology/1, the routing tree as nested lists: the root (the parent of the one-hop nodes that is not a node itself), children in address order with "1 hop" / "N hops", unreachable nodes under their last parent in grey, nodes that cannot be reached from the root (parent not known yet, parent loops) under "Not connected" with the parent they point to; each node visited once, depth capped at 64.
+- Verified: 7 tests (empty, the chain 1 <- 2 <- 3 <- 4 as exact HTML, a branch, an unreachable node, an orphan, a parent loop and a self-parent, escaping); wisun_store 18 tests in total.
+
 ## v0.2.2
 - Decided: Yaws runs inside wisun_store's node (embedded, yaws:start_embedded/4, no yaws.conf); the .yaws pages read Mnesia locally. Yaws is the user's own build of tag yaws-2.2.0 (rebar3, with the pc plugin moved from v1.11.0 to v1.15.0 so it builds on OTP 27).
 - wisun_web_html: the page's HTML as pure functions (status/2, nodes/2, rx/2, ago/2, escape/1); every value from the mesh is escaped.

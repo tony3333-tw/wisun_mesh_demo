@@ -67,6 +67,82 @@ tx_json_test() ->
     ?assertEqual(#{<<"to">> => <<"fd00::203:3:3:3">>, <<"text">> => Text},
                  json:decode(wisun_store:tx_json(<<"fd00::203:3:3:3">>, Text))).
 
+%% topology/1: the routing tree
+
+topology_empty_test() ->
+    ?assertEqual(<<"<p class=\"empty\">No nodes yet.</p>">>,
+                 html(wisun_web_html:topology([]))).
+
+%% the chain 1 <- 2 <- 3 <- 4 of the live runs, exactly
+topology_chain_test() ->
+    Nodes = [node(4, 3, true), node(2, 1, true), node(3, 2, true)],
+    ?assertEqual(<<"<ul class=\"tree\">\n"
+                   "<li><span class=\"root\">fd00::201:1:1:1</span> <span class=\"hops\">root</span>"
+                   "<ul>\n"
+                   "<li class=\"reachable\"><span class=\"id\">fd00::202:2:2:2</span> <span class=\"hops\">1 hop</span>"
+                   "<ul>\n"
+                   "<li class=\"reachable\"><span class=\"id\">fd00::203:3:3:3</span> <span class=\"hops\">2 hops</span>"
+                   "<ul>\n"
+                   "<li class=\"reachable\"><span class=\"id\">fd00::204:4:4:4</span> <span class=\"hops\">3 hops</span>"
+                   "</li>\n"
+                   "</ul>\n"
+                   "</li>\n"
+                   "</ul>\n"
+                   "</li>\n"
+                   "</ul>\n"
+                   "</li>\n"
+                   "</ul>\n">>,
+                 html(wisun_web_html:topology(Nodes))).
+
+%% a branch: nodes 3 and 4 both under node 2, in address order
+topology_branch_test() ->
+    Nodes = [node(4, 2, true, 2), node(2, 1, true), node(3, 2, true)],
+    Html = html(wisun_web_html:topology(Nodes)),
+    ?assert(has(Html, <<"<span class=\"hops\">1 hop</span><ul>\n"
+                        "<li class=\"reachable\"><span class=\"id\">fd00::203:3:3:3</span> <span class=\"hops\">2 hops</span></li>\n"
+                        "<li class=\"reachable\"><span class=\"id\">fd00::204:4:4:4</span> <span class=\"hops\">2 hops</span></li>\n"
+                        "</ul>\n">>)),
+    ?assertNot(has(Html, <<"Not connected">>)).
+
+%% node 4 out of range: still under node 3, grey, "not reachable"
+topology_unreachable_test() ->
+    Nodes = [node(2, 1, true), node(3, 2, true), node(4, undefined, false)],
+    Html = html(wisun_web_html:topology(Nodes)),
+    ?assert(has(Html, <<"<li class=\"unreachable\"><span class=\"id\">fd00::204:4:4:4</span> "
+                        "<span class=\"hops\">not reachable</span></li>\n">>)),
+    ?assert(pos(Html, <<"fd00::203">>) < pos(Html, <<"fd00::204">>)),
+    ?assertNot(has(Html, <<"Not connected">>)).
+
+%% node 3's row has not arrived yet: node 4 is listed as not connected,
+%% and node 3's address is not mistaken for a second root
+topology_orphan_test() ->
+    Nodes = [node(2, 1, true), node(4, 3, true)],
+    Html = html(wisun_web_html:topology(Nodes)),
+    ?assert(has(Html, <<"<span class=\"root\">fd00::201:1:1:1</span>">>)),
+    ?assertNot(has(Html, <<"<span class=\"root\">fd00::203:3:3:3</span>">>)),
+    ?assert(has(Html, <<"<p class=\"lost\">Not connected:</p>">>)),
+    ?assert(has(Html, <<"<span class=\"id\">fd00::204:4:4:4</span> <span class=\"hops\">3 hops</span>"
+                        " <span class=\"via\">via fd00::203:3:3:3</span></li>">>)).
+
+%% a parent loop (5 <-> 6) must not hang; both are not connected
+topology_loop_test() ->
+    A = #wisun_node{id = addr(5), parent = addr(6), hops = undefined, reachable = false},
+    B = #wisun_node{id = addr(6), parent = addr(5), hops = undefined, reachable = false},
+    Self = #wisun_node{id = addr(7), parent = addr(7), hops = undefined, reachable = false},
+    Html = html(wisun_web_html:topology([node(2, 1, true), A, B, Self])),
+    ?assert(has(Html, <<"<span class=\"root\">fd00::201:1:1:1</span>">>)),
+    ?assert(has(Html, <<"Not connected">>)),
+    ?assert(has(Html, <<"via fd00::206:6:6:6">>)),
+    ?assert(has(Html, <<"via fd00::205:5:5:5">>)),
+    ?assert(has(Html, <<"via fd00::207:7:7:7">>)).
+
+%% addresses are escaped here too
+topology_escape_test() ->
+    Odd = #wisun_node{id = <<"<b>">>, parent = addr(1), hops = 1, reachable = true},
+    Html = html(wisun_web_html:topology([Odd])),
+    ?assert(has(Html, <<"&lt;b&gt;">>)),
+    ?assertNot(has(Html, <<"<b>">>)).
+
 %%% helpers
 
 html(IoData) ->
@@ -81,9 +157,13 @@ pos(Html, Part) ->
 
 %% node N with Hops; parent is the node before it
 node(N, Hops, Reachable) ->
+    node(N, Hops, Reachable, N - 1).
+
+%% node N with Hops under node Parent
+node(N, Hops, Reachable, Parent) ->
     #wisun_node{id = addr(N),
                 mac = undefined,
-                parent = addr(N - 1),
+                parent = addr(Parent),
                 hops = Hops,
                 first_seen = ?NOW - 100,
                 last_heard = ?NOW - 20,

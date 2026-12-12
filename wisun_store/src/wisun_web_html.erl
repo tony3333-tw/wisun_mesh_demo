@@ -9,6 +9,7 @@
 -export([status/2,
          nodes/2,
          rx/2,
+         topology/1,
          ago/2,
          escape/1]).
 
@@ -89,6 +90,97 @@ rx_row(#wisun_rx{from = From, hops = Hops, text = Text, data = Data, at = At}, N
              text(Text)
      end,
      <<"</td></tr>\n">>].
+
+%% the wisun_node rows -> the routing tree as nested lists (v0.2.3):
+%% the root (a parent that is not a node itself, and the parent of the
+%% one-hop nodes), its children in address order, theirs below them.
+%% Unreachable nodes stay under their last parent, in grey. Nodes that
+%% cannot be reached from the root (parent not known yet, or a parent
+%% loop) are listed under "Not connected". Depth is capped at 64.
+-spec topology([#wisun_node{}]) -> iodata().
+topology([]) ->
+    <<"<p class=\"empty\">No nodes yet.</p>">>;
+topology(Nodes) ->
+    IdSet = sets:from_list([Id || #wisun_node{id = Id} <- Nodes], [{version, 2}]),
+    Children = maps:map(fun(_Parent, Kids) -> lists:keysort(#wisun_node.id, Kids) end,
+                        lists:foldl(fun(#wisun_node{parent = P} = N, Acc) ->
+                                            maps:update_with(P, fun(L) -> [N | L] end, [N], Acc)
+                                    end,
+                                    #{},
+                                    Nodes)),
+    Outside = lists:usort([P || #wisun_node{parent = P} <- Nodes,
+                                P =/= undefined,
+                                not sets:is_element(P, IdSet)]),
+    Roots = case lists:usort([P || #wisun_node{parent = P, hops = 1} <- Nodes,
+                                   lists:member(P, Outside)]) of
+                [] ->
+                    Outside;
+                OneHop ->
+                    OneHop
+            end,
+    {Trees, Seen} = lists:mapfoldl(fun(Root, S) ->
+                                           {Sub, S1} = subtree(Root, Children, S, 1),
+                                           {[<<"<li><span class=\"root\">">>, text(Root),
+                                             <<"</span> <span class=\"hops\">root</span>">>,
+                                             Sub,
+                                             <<"</li>\n">>],
+                                            S1}
+                                   end,
+                                   sets:new([{version, 2}]),
+                                   Roots),
+    Lost = [N || #wisun_node{id = Id} = N <- lists:keysort(#wisun_node.id, Nodes),
+                 not sets:is_element(Id, Seen)],
+    [case Trees of
+         [] ->
+             [];
+         _ ->
+             [<<"<ul class=\"tree\">\n">>, Trees, <<"</ul>\n">>]
+     end,
+     lost(Lost)].
+
+%% the children of Parent and everything below them
+subtree(_Parent, _Children, Seen, Depth) when Depth > 64 ->
+    {[], Seen};
+subtree(Parent, Children, Seen, Depth) ->
+    case [N || #wisun_node{id = Id} = N <- maps:get(Parent, Children, []),
+               not sets:is_element(Id, Seen)] of
+        [] ->
+            {[], Seen};
+        Kids ->
+            {Items, Seen1} =
+                lists:mapfoldl(fun(#wisun_node{id = Id} = N, S) ->
+                                       {Sub, S1} = subtree(Id, Children, sets:add_element(Id, S), Depth + 1),
+                                       {[tree_item(N), Sub, <<"</li>\n">>], S1}
+                               end,
+                               Seen,
+                               Kids),
+            {[<<"<ul>\n">>, Items, <<"</ul>\n">>], Seen1}
+    end.
+
+%% <li> opened for a node: its address and how far it is
+tree_item(#wisun_node{id = Id, hops = Hops, reachable = Reachable}) ->
+    [<<"<li class=\"">>, reachable_class(Reachable), <<"\"><span class=\"id\">">>,
+     text(Id),
+     <<"</span> <span class=\"hops\">">>,
+     case {Reachable, Hops} of
+         {true, 1} ->
+             <<"1 hop">>;
+         {true, H} when is_integer(H) ->
+             <<(integer_to_binary(H))/binary, " hops">>;
+         {true, _} ->
+             <<"-">>;
+         _ ->
+             <<"not reachable">>
+     end,
+     <<"</span>">>].
+
+lost([]) ->
+    [];
+lost(Nodes) ->
+    [<<"<p class=\"lost\">Not connected:</p>\n<ul class=\"tree lost\">\n">>,
+     [[tree_item(N), <<" <span class=\"via\">via ">>, text(P), <<"</span></li>\n">>]
+      || #wisun_node{parent = P} = N <- Nodes],
+     <<"</ul>\n">>].
 
 %%====================================================================
 %% Small helpers
