@@ -9,7 +9,9 @@ _Updated with every commit. Plan: [ROADMAP.md](ROADMAP.md) · Details: [wisun_me
 | Part | State |
 |---|---|
 | v0.2.3a: `wisun_web_html:topology/1` (the routing tree: root, children in address order, unreachable in grey, "Not connected" for orphans and loops) | ✅ 7 tests: empty, the chain 1 ← 2 ← 3 ← 4 (exact HTML), branch, unreachable, orphan, loop, escaping |
-| v0.2.3b: `topology.yaws` + a Topology section in `index.yaws`; live check, with mote 4 moved out of range | 🔄 next |
+| v0.2.3b: `topology.yaws` + a Topology section in `index.yaws`; send result "Handed to the mesh for …"; `wisun_mqtt_live:start/1` with root options | ✅ live run passed |
+| Live run (2026-12-12, `sim/br_cooja_udp.csc`, `wisun_mqtt_live:start(#{default_lifetime => 3})`) | ✅ Topology showed root → 202 (1 hop) → 203 (2 hops) → 204 (3 hops); mote 4 moved out of range: about 3 minutes later 204 was struck through, "not reachable", still under 203, and "no" in the node table, while 202 and 203 stayed |
+| v0.2.3c: page update check (`version.yaws` every 30 s, reload bar, reload by itself when the send box is empty), `no-cache` on `index.yaws`, drop-down of nodes refreshed on focus | 🔄 next |
 
 Yaws: your own build at `~/ddyw/yw27343` (tag `yaws-2.2.0`, built with `rebar3`; its `rebar.config` needs the `pc` plugin at v1.15.0 instead of v1.11.0 to build on OTP 27).
 
@@ -26,7 +28,7 @@ Done before: **v0.2.2 ✅** (tag `v0.2.2`): web page on :18000, Yaws inside `wis
 - After a restart the root asks first (multicast DIS), listens 10 s, and moves to a new DODAG version if the nodes still hold the old one; live, all 3 nodes were back in 31 s
 - MQTT, as in `lora_mesh` but under `wisun/`: `wisun/node/<addr>` (retained, with hops), `wisun/rx/<addr>`, `wisun/tx` and `wisun/status`; live with Cooja and Mosquitto (`wisun_mqtt_live:start().`)
 - `wisun_store`, a separate app: `wisun/#` → Mnesia (`disc_copies`) on its own named node; live, it keeps nodes and messages across a restart (`wisun_store_live:start().`)
-- Web page on http://localhost:18000 (Yaws embedded in `wisun_store`'s node, htmx): status, nodes, latest messages every 5 s, and a send form that reaches the motes through `wisun/tx`
+- Web page on http://localhost:18000 (Yaws embedded in `wisun_store`'s node, htmx): status, topology tree, nodes, latest messages every 5 s, and a send form that reaches the motes through `wisun/tx`
 - 99 offline tests in `wisun_mesh` and 18 in `wisun_store`, 0 failures
 
 ## How to check
@@ -40,6 +42,7 @@ rebar3 shell                       # live, with Cooja running sim/br_cooja.csc
 1> rpl_udp_live:run().             # with sim/br_cooja_udp.csc: echo each "hello N"
 1> rpl_root_live:watch().          # 3-minute routes; prints the table when it changes
 1> wisun_mqtt_live:start().        # with sim/br_cooja_udp.csc and Mosquitto: MQTT
+1> wisun_mqtt_live:start(#{default_lifetime => 3}).   # same, 3-minute routes
 ```
 
 ```bash
@@ -54,5 +57,5 @@ Watch MQTT with `mosquitto_sub -h localhost -t 'wisun/#' -v`; send with
 
 ## Next
 
-1. v0.2.3b: the Topology section in the page, checked live
+1. v0.2.3c: page update check, then tag v0.2.3
 2. v0.2.4: wisun_mesh and wisun_store (with Yaws) as daemons (OTP releases)

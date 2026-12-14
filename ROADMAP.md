@@ -152,6 +152,14 @@ flowchart TB
 
 **Open items carried forward**
 
+- Stale retained nodes (seen in v0.2.3): `wisun/node/<addr>` is retained,
+  so if wisun_mesh restarts while a node is out of range, the new root
+  never hears from it and the broker keeps its old `"reachable": true`
+  for good. Fix: on start, `wisun_mqtt` marks every retained node it does
+  not know as unreachable.
+- The web page's send result means "published on `wisun/tx`", not
+  "delivered": UDP has no receipt. A delivery check would need an
+  answer from the node (as `rpl-udp`'s echo).
 - `!V` (set channel / PAN ID) is decoded since v0.0.2 but not yet sent
   by `slip_link`; needed for real radios (v0.3.0).
 - NHC extension headers are still kept raw; the RPL hop-by-hop

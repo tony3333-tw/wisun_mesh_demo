@@ -23,30 +23,48 @@
 %%%
 %%%   wisun_mqtt_live:nodes().    the registry, as wisun/node/<addr> has it
 %%%   wisun_mqtt_live:stop().     wisun/status goes to {"online":false}
+%%%
+%%%   wisun_mqtt_live:start(#{default_lifetime => 3}).
+%%%                               the root with 3-minute routes (3 x 60 s)
+%%%                               instead of 30 minutes, so a node moved
+%%%                               out of range shows as unreachable within
+%%%                               about 3 minutes; any rpl_root_server
+%%%                               option can be given (v0.2.3b)
 -module(wisun_mqtt_live).
 
 -export([start/0,
+         start/1,
          start/2,
+         start/3,
          nodes/0,
          stop/0]).
 
 -define(KEY, {?MODULE, pids}).
 
 start() ->
-    start({127, 0, 0, 1}, 60001).
+    start(#{}).
+
+%% RootOpts: rpl_root_server's options, e.g. #{default_lifetime => 3}
+start(RootOpts) when is_map(RootOpts) ->
+    start({127, 0, 0, 1}, 60001, RootOpts).
 
 start(Host, Port) ->
+    start(Host, Port, #{}).
+
+start(Host, Port, RootOpts) ->
     case persistent_term:get(?KEY, undefined) of
         undefined ->
-            {ok, Root} = rpl_root_server:start_link(Host, Port),
+            {ok, Root} = rpl_root_server:start_link(Host, Port, RootOpts),
             {ok, Mqtt} = wisun_mqtt:start_link(Root, #{}),
             %% not linked to the shell: an error typed in the shell
             %% does not take the root and the connector down with it
             true = unlink(Mqtt),
             true = unlink(Root),
             persistent_term:put(?KEY, {Root, Mqtt}),
-            io:format("root and MQTT connector started; "
-                      "watch with: mosquitto_sub -h localhost -t 'wisun/#' -v~n"),
+            io:format("root and MQTT connector started; route lifetime ~p x ~p s; "
+                      "watch with: mosquitto_sub -h localhost -t 'wisun/#' -v~n",
+                      [maps:get(default_lifetime, RootOpts, 30),
+                       maps:get(lifetime_unit, RootOpts, 60)]),
             ok;
         {_Root, _Mqtt} ->
             {error, already_started}

@@ -18,11 +18,26 @@
   .sent { color: #1a7f37; }
   .notsent { color: #b42318; }
   .data { font-family: monospace; }
+  ul.tree, ul.tree ul { list-style: none; margin: 0; padding-left: 1.4em; }
+  ul.tree { padding-left: 0; }
+  ul.tree li { position: relative; padding: 0.15em 0 0.15em 1em; }
+  ul.tree ul li { border-left: 1px solid #bbb; }
+  ul.tree ul li:last-child { border-left-color: transparent; }
+  ul.tree ul li::before { content: ""; position: absolute; left: -1px; top: 0;
+                          width: 0.8em; height: 0.9em;
+                          border-left: 1px solid #bbb; border-bottom: 1px solid #bbb; }
+  ul.tree .root { font-weight: bold; }
+  ul.tree .hops, ul.tree .via { color: #666; font-size: 0.9em; }
+  ul.tree li.unreachable > .id { color: #999; text-decoration: line-through; }
+  .lost { color: #b42318; margin-bottom: 0.2em; }
 </style>
 </head>
 <body>
 <h1>wisun_mesh</h1>
 <div id="status" hx-get="/status.yaws" hx-trigger="load, every 5s"></div>
+
+<h2>Topology</h2>
+<div id="topology" hx-get="/topology.yaws" hx-trigger="load, every 5s"></div>
 
 <h2>Nodes</h2>
 <div id="nodes" hx-get="/nodes.yaws" hx-trigger="load, every 5s"></div>

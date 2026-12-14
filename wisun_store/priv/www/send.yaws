@@ -4,7 +4,9 @@ out(A) ->
     Text = value(yaws_api:postvar(A, "text")),
     case catch wisun_store:send(To, Text) of
         ok ->
-            {html, ["<p class=\"sent\">Sent to ", wisun_web_html:escape(To), "</p>"]};
+            %% UDP has no receipt: this only says it was published on
+            %% wisun/tx for wisun_mesh to send, not that the node got it
+            {html, ["<p class=\"sent\">Handed to the mesh for ", wisun_web_html:escape(To), "</p>"]};
         {error, Reason} ->
             {html, ["<p class=\"notsent\">Not sent: ", reason(Reason), "</p>"]};
         {'EXIT', Reason} ->

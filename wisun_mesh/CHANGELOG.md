@@ -3,6 +3,10 @@
 ## v0.2.3 (in progress)
 - wisun_web_html: topology/1, the routing tree as nested lists: the root (the parent of the one-hop nodes that is not a node itself), children in address order with "1 hop" / "N hops", unreachable nodes under their last parent in grey, nodes that cannot be reached from the root (parent not known yet, parent loops) under "Not connected" with the parent they point to; each node visited once, depth capped at 64.
 - Verified: 7 tests (empty, the chain 1 <- 2 <- 3 <- 4 as exact HTML, a branch, an unreachable node, an orphan, a parent loop and a self-parent, escaping); wisun_store 18 tests in total.
+- priv/www: topology.yaws (the tree, refreshed every 5 s) and a Topology section in index.yaws, with CSS for the tree lines (root in bold, unreachable nodes grey and struck through, "Not connected" in red); send.yaws now answers "Handed to the mesh for ...", since UDP has no receipt.
+- wisun_mqtt_live (wisun_mesh): start/1 and start/3 take rpl_root_server's options, e.g. start(#{default_lifetime => 3}) for 3-minute routes; the start line prints the lifetime in use.
+- ROADMAP: two open items, stale retained wisun/node after a wisun_mesh restart (fix: wisun_mqtt marks unknown retained nodes unreachable on start) and "sent" meaning published, not delivered.
+- Verified live (sim/br_cooja_udp.csc, start(#{default_lifetime => 3})): the tree root -> 202 -> 203 -> 204; mote 4 moved out of range, about 3 minutes later 204 was struck through, "not reachable", under 203, and "no" in the node table, while 202 and 203 stayed. A browser tab from before the update kept the old page frame until a full reload: v0.2.3c adds an update check.
 
 ## v0.2.2
 - Decided: Yaws runs inside wisun_store's node (embedded, yaws:start_embedded/4, no yaws.conf); the .yaws pages read Mnesia locally. Yaws is the user's own build of tag yaws-2.2.0 (rebar3, with the pc plugin moved from v1.11.0 to v1.15.0 so it builds on OTP 27).
