@@ -1,24 +1,25 @@
 <erl>
+%% the send form: publish on <prefix>/tx through wisun_store
 out(A) ->
-    To = value(yaws_api:postvar(A, "to")),
-    Text = value(yaws_api:postvar(A, "text")),
-    case catch wisun_store:send(To, Text) of
-        ok ->
-            %% UDP has no receipt: this only says it was published on
-            %% wisun/tx for wisun_mesh to send, not that the node got it
-            {html, ["<p class=\"sent\">Handed to the mesh for ", wisun_web_html:escape(To), "</p>"]};
-        {error, Reason} ->
-            {html, ["<p class=\"notsent\">Not sent: ", reason(Reason), "</p>"]};
-        {'EXIT', Reason} ->
-            {html, ["<p class=\"notsent\">Not sent: ", reason(Reason), "</p>"]}
-    end.
+    To = field(A, "to"),
+    Text = field(A, "text"),
+    {ehtml, wisun_web_html:sent(To, send(To, Text))}.
 
 %% a form field as a trimmed binary; a missing field is empty
-value({ok, V}) ->
-    string:trim(list_to_binary(V));
-value(_) ->
-    <<>>.
+field(A, Name) ->
+    case yaws_api:postvar(A, Name) of
+        {ok, Value} ->
+            string:trim(list_to_binary(Value));
+        undefined ->
+            <<>>
+    end.
 
-reason(Reason) ->
-    wisun_web_html:escape(iolist_to_binary(io_lib:format("~p", [Reason]))).
+%% wisun_store not running is an answer for the page, not a crash
+send(To, Text) ->
+    case catch wisun_store:send(To, Text) of
+        {'EXIT', Reason} ->
+            {error, Reason};
+        Result ->
+            Result
+    end.
 </erl>

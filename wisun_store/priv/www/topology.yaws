@@ -1,4 +1,4 @@
 <erl>
 out(_A) ->
-    {html, wisun_web_html:topology(wisun_store_db:nodes())}.
+    {ehtml, wisun_web_html:topology(wisun_store_db:nodes())}.
 </erl>

@@ -11,7 +11,9 @@ _Updated with every commit. Plan: [ROADMAP.md](ROADMAP.md) · Details: [wisun_me
 | v0.2.3a: `wisun_web_html:topology/1` (the routing tree: root, children in address order, unreachable in grey, "Not connected" for orphans and loops) | ✅ 7 tests: empty, the chain 1 ← 2 ← 3 ← 4 (exact HTML), branch, unreachable, orphan, loop, escaping |
 | v0.2.3b: `topology.yaws` + a Topology section in `index.yaws`; send result "Handed to the mesh for …"; `wisun_mqtt_live:start/1` with root options | ✅ live run passed |
 | Live run (2026-12-12, `sim/br_cooja_udp.csc`, `wisun_mqtt_live:start(#{default_lifetime => 3})`) | ✅ Topology showed root → 202 (1 hop) → 203 (2 hops) → 204 (3 hops); mote 4 moved out of range: about 3 minutes later 204 was struck through, "not reachable", still under 203, and "no" in the node table, while 202 and 203 stayed |
-| v0.2.3c: page update check (`version.yaws` every 30 s, reload bar, reload by itself when the send box is empty), `no-cache` on `index.yaws`, drop-down of nodes refreshed on focus | 🔄 next |
+| v0.2.3c: `wisun_store` rewritten in Joe Armstrong's style: records instead of maps (`#store_opts{}` in `wisun_store.hrl`), the page as Yaws `{ehtml, …}` terms (`wisun_web_html`), each `.yaws` page one call | ✅ 15 tests in `wisun_web_html_tests`, 21 in `wisun_store`, 0 failures, no warnings |
+| Live run (2026-12-14, `sim/br_cooja_udp.csc`, `start(#{default_lifetime => 3})`) | ✅ The ehtml page showed status, topology root → 202 → 203 → 204, nodes, messages and the send form; a message to `fd00::204:4:4:4` went out on `wisun/tx`. Two problems found, both in the ROADMAP's open items: the first root start got no answer to `?M` (sent once, before the simulation could answer), and the drop-down lacked node 4 until a full reload |
+| v0.2.3d: page update check (`version.yaws` every 30 s, reload bar, reload by itself when the send box is empty), `no-cache` on `index.yaws`, drop-down of nodes refreshed on focus | 🔄 next |
 
 Yaws: your own build at `~/ddyw/yw27343` (tag `yaws-2.2.0`, built with `rebar3`; its `rebar.config` needs the `pc` plugin at v1.15.0 instead of v1.11.0 to build on OTP 27).
 
@@ -28,8 +30,8 @@ Done before: **v0.2.2 ✅** (tag `v0.2.2`): web page on :18000, Yaws inside `wis
 - After a restart the root asks first (multicast DIS), listens 10 s, and moves to a new DODAG version if the nodes still hold the old one; live, all 3 nodes were back in 31 s
 - MQTT, as in `lora_mesh` but under `wisun/`: `wisun/node/<addr>` (retained, with hops), `wisun/rx/<addr>`, `wisun/tx` and `wisun/status`; live with Cooja and Mosquitto (`wisun_mqtt_live:start().`)
 - `wisun_store`, a separate app: `wisun/#` → Mnesia (`disc_copies`) on its own named node; live, it keeps nodes and messages across a restart (`wisun_store_live:start().`)
-- Web page on http://localhost:18000 (Yaws embedded in `wisun_store`'s node, htmx): status, topology tree, nodes, latest messages every 5 s, and a send form that reaches the motes through `wisun/tx`
-- 99 offline tests in `wisun_mesh` and 18 in `wisun_store`, 0 failures
+- Web page on http://localhost:18000 (Yaws embedded in `wisun_store`'s node, pages as `{ehtml, …}` terms, htmx): status, topology tree, nodes, latest messages every 5 s, and a send form that reaches the motes through `wisun/tx`
+- 99 offline tests in `wisun_mesh` and 21 in `wisun_store`, 0 failures
 
 ## How to check
 
@@ -38,6 +40,7 @@ cd wisun_store && rebar3 eunit && cd ..   # wisun_store's offline tests
 cd wisun_mesh
 rebar3 eunit                       # offline tests
 rebar3 shell                       # live, with Cooja running sim/br_cooja.csc
+                                   # (start the simulation first: the root asks ?M only once)
 1> rpl_root_live:run().            # Erlang as root: nodes join, ping node 4
 1> rpl_udp_live:run().             # with sim/br_cooja_udp.csc: echo each "hello N"
 1> rpl_root_live:watch().          # 3-minute routes; prints the table when it changes
@@ -57,5 +60,6 @@ Watch MQTT with `mosquitto_sub -h localhost -t 'wisun/#' -v`; send with
 
 ## Next
 
-1. v0.2.3c: page update check, then tag v0.2.3
+1. v0.2.3d: page update check and a drop-down that refreshes, then tag v0.2.3
 2. v0.2.4: wisun_mesh and wisun_store (with Yaws) as daemons (OTP releases)
+3. v0.2.5 to v0.2.8: CoAP between the Contiki-NG motes and the root, with MQTT unchanged outside (see the ROADMAP)

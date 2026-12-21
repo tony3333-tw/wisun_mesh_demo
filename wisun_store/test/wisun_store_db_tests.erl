@@ -5,7 +5,8 @@
 -include_lib("eunit/include/eunit.hrl").
 -include("wisun_store.hrl").
 
--define(OPTS, #{prefix => <<"wisun">>, max_rx => 15000}).
+%% the defaults: prefix <<"wisun">>, 15 000 messages kept
+-define(OPTS, #store_opts{}).
 
 db_test_() ->
     {setup,
@@ -67,7 +68,7 @@ rx_rows() ->
 %% beyond max_rx, the oldest messages go
 trim_oldest() ->
     ok = wisun_store_db:clear(),
-    Opts = #{prefix => <<"wisun">>, max_rx => 5},
+    Opts = #store_opts{max_rx = 5},
     [ok = wisun_store_db:handle(<<"wisun/rx/fd00::202:2:2:2">>,
                                 hello(2, <<"hello ", (integer_to_binary(I))/binary>>),
                                 Opts)
@@ -118,3 +119,10 @@ hello(N, Text) ->
                                    src_port => 8765,
                                    dst_port => 5678,
                                    hops => N - 1})).
+
+%% the start-up map becomes a #store_opts{}; a typo in a key crashes
+opts_test() ->
+    ?assertEqual(#store_opts{}, wisun_store:opts(#{})),
+    ?assertEqual(#store_opts{max_rx = 5, storage = ram_copies},
+                 wisun_store:opts(#{max_rx => 5, storage => ram_copies})),
+    ?assertError(function_clause, wisun_store:opts(#{max_rxx => 5})).

@@ -1,63 +1,6 @@
-<!DOCTYPE html>
-<html>
-<head>
-<meta charset="utf-8">
-<title>wisun_mesh</title>
-<script src="https://cdn.jsdelivr.net/npm/htmx.org@1.9.12/dist/htmx.min.js"></script>
-<style>
-  body { font-family: sans-serif; margin: 1.5em; color: #222; }
-  h1 { margin-bottom: 0.2em; }
-  h2 { margin-top: 1.4em; font-size: 1.1em; }
-  table { border-collapse: collapse; }
-  th, td { border-bottom: 1px solid #ddd; padding: 0.3em 0.8em; text-align: left; }
-  th { background: #f4f4f4; }
-  tr.unreachable td { color: #999; }
-  .status.online { color: #1a7f37; }
-  .status.offline { color: #b42318; }
-  .empty, .status.unknown { color: #777; }
-  .sent { color: #1a7f37; }
-  .notsent { color: #b42318; }
-  .data { font-family: monospace; }
-  ul.tree, ul.tree ul { list-style: none; margin: 0; padding-left: 1.4em; }
-  ul.tree { padding-left: 0; }
-  ul.tree li { position: relative; padding: 0.15em 0 0.15em 1em; }
-  ul.tree ul li { border-left: 1px solid #bbb; }
-  ul.tree ul li:last-child { border-left-color: transparent; }
-  ul.tree ul li::before { content: ""; position: absolute; left: -1px; top: 0;
-                          width: 0.8em; height: 0.9em;
-                          border-left: 1px solid #bbb; border-bottom: 1px solid #bbb; }
-  ul.tree .root { font-weight: bold; }
-  ul.tree .hops, ul.tree .via { color: #666; font-size: 0.9em; }
-  ul.tree li.unreachable > .id { color: #999; text-decoration: line-through; }
-  .lost { color: #b42318; margin-bottom: 0.2em; }
-</style>
-</head>
-<body>
-<h1>wisun_mesh</h1>
-<div id="status" hx-get="/status.yaws" hx-trigger="load, every 5s"></div>
-
-<h2>Topology</h2>
-<div id="topology" hx-get="/topology.yaws" hx-trigger="load, every 5s"></div>
-
-<h2>Nodes</h2>
-<div id="nodes" hx-get="/nodes.yaws" hx-trigger="load, every 5s"></div>
-
-<h2>Send a message</h2>
-<form hx-post="/send.yaws" hx-target="#sent">
-  <select name="to">
 <erl>
+%% the page frame; its parts come from the other .yaws pages via htmx
 out(_A) ->
-    {html, [["<option>", wisun_web_html:escape(Id), "</option>\n"]
-            || {wisun_node, Id, _Mac, _Parent, _Hops, _First, _Last, true}
-                   <- wisun_store_db:nodes()]}.
+    [{html, "<!DOCTYPE html>\n"},
+     {ehtml, wisun_web_html:page(wisun_store_db:nodes())}].
 </erl>
-  </select>
-  <input name="text" size="40" placeholder="hi from the web">
-  <button type="submit">Send</button>
-</form>
-<div id="sent"></div>
-
-<h2>Latest messages</h2>
-<div id="rx" hx-get="/rx.yaws" hx-trigger="load, every 5s"></div>
-</body>
-</html>

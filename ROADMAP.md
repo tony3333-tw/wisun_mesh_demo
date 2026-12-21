@@ -105,9 +105,17 @@ flowchart TB
         V020["v0.2.0 ✅<br/>node registry + MQTT"]
         V021["v0.2.1 ✅<br/>prefix wisun/<br/>wisun_store: MQTT → Mnesia"]
         V022["v0.2.2 ✅<br/>Yaws :18000 + htmx<br/>nodes, messages, send"]
-        V023["v0.2.3<br/>topology view"]
+        V023["v0.2.3<br/>topology view<br/>ehtml + records"]
         V024["v0.2.4<br/>daemons: OTP releases<br/>wisun_mesh, wisun_store"]
         V020 --> V021 --> V022 --> V023 --> V024
+    end
+
+    subgraph S3b["Stage 3b · CoAP (Contiki-NG motes)"]
+        V025["v0.2.5<br/>see the traffic:<br/>wisun_pcap + trace"]
+        V026["v0.2.6<br/>CoAP reference:<br/>coap motes + native BR<br/>+ coap-client"]
+        V027["v0.2.7<br/>wisun_coap codec<br/>(records)"]
+        V028["v0.2.8<br/>CoAP ⇄ MQTT:<br/>Observe up, CON POST down,<br/>delivered / timeout"]
+        V025 --> V026 --> V027 --> V028
     end
 
     subgraph S4["Stage 4 · Real radios"]
@@ -123,7 +131,8 @@ flowchart TB
     V005 --> V006
     V007 --> V010
     V012 --> V020
-    V024 --> V030
+    V024 --> V025
+    V028 --> V030
     V040 --> V05x
 ```
 
@@ -144,8 +153,12 @@ flowchart TB
 | v0.2.0 ✅ | Application | `node_registry`, MQTT client (`wisun_mqtt`, emqtt) | `mesh/rx`, `mesh/node`, `mesh/tx` work as in `lora_mesh`: live with Cooja and Mosquitto, 3 nodes with hops 1, 2, 3, `hello N` on `mesh/rx`, `mesh/tx` answered on the motes; 99 tests |
 | v0.2.1 ✅ | Store | MQTT prefix `wisun/`; `wisun_store` on a second Erlang node: subscribes `wisun/#`, writes Mnesia (`wisun_node`, `wisun_rx` one row per message, last 15 000 in total, `wisun_status`) | Live data from Cooja ends up in Mnesia; wisun_mesh itself is unchanged apart from the prefix. Live: all 3 nodes from the retained `wisun/node`, messages newest first, 178 messages back from disk after a restart; 99 + 5 tests |
 | v0.2.2 ✅ | Web | Yaws 2.2.0 embedded in `wisun_store`'s node on port 18000 (`wisun_web`), `.yaws` pages + htmx, reading Mnesia locally; sending through `wisun/tx` | Node table, latest messages, a send form: live, the page refreshed by itself and a sent message reached node 4; 11 tests in `wisun_store` |
-| v0.2.3 | Topology | tree view in the browser | Like Cooja's network view |
+| v0.2.3 | Topology | tree view in the browser (a, b); `wisun_store` rewritten with records and Yaws `{ehtml, …}` terms (c); page update check and a drop-down that refreshes (d) | Like Cooja's network view; an open tab picks up a new page without Ctrl+F5 |
 | v0.2.4 | Daemons | supervisors, `sys.config`, `rebar3 release` for wisun_mesh and wisun_store (wisun_store's release includes Yaws, since v0.2.2 runs Yaws inside its node) | `bin/wisun_mesh daemon` and `bin/wisun_store daemon` start by themselves, restart on a crash, and keep running without a terminal |
+| v0.2.5 | See the traffic | `wisun_pcap` (pcap file, LINKTYPE_IPV6 = 229, every packet in and out of the root), a trace line per packet in the shell | Wireshark opens the file and decodes today's RPL and UDP traffic with no "malformed" packets |
+| v0.2.6 | CoAP reference | a Cooja sim with Contiki-NG CoAP motes (`os/net/app-layer/coap`; resources like `/sensors/hello` with Observe and `/actuators/text`), run with `border-router.native` and libcoap's `coap-client-notls` over `tun0`; reference capture | GET, Observe and POST answered by the motes; the capture is kept as test data, as `br_cooja_udp.pcap` was |
+| v0.2.7 | CoAP codec | `wisun_coap` (RFC 7252 header, token, options, payload as records; message ids and tokens; CON retries) | Every CoAP message in the v0.2.6 capture decodes and encodes back byte for byte |
+| v0.2.8 | CoAP and MQTT | `wisun_coap` on port 5683 through `br_udp`: Observe notifications → `wisun/rx/<addr>`; `wisun/tx` → CON POST, the ACK or a timeout → a result topic; the page shows "Delivered" or "Not delivered" | Same live checks as v0.2.0–v0.2.3 with CoAP motes; the page's send result comes from the node itself |
 | v0.3.0 | First real radios | `socat` setup script, docs | 3 dongles + 1 sniffer dongle; same tests as Cooja |
 | v0.4.0 | Sub-GHz | config only | Same as v0.3.0 on CC1352R1 |
 | v0.5.x | Later | tun (optional), LFE twin, Wi-SUN study | — |
@@ -158,8 +171,18 @@ flowchart TB
   for good. Fix: on start, `wisun_mqtt` marks every retained node it does
   not know as unreachable.
 - The web page's send result means "published on `wisun/tx`", not
-  "delivered": UDP has no receipt. A delivery check would need an
-  answer from the node (as `rpl-udp`'s echo).
+  "delivered": UDP has no receipt. Planned fix: CoAP confirmable
+  messages, where the node itself answers with an ACK (v0.2.8).
+- The root asks the slip-radio for its MAC (`?M`) only once, when
+  `slip_link` connects (seen in v0.2.3c): if the simulation is not
+  running yet, the answer never comes, `dodag_id/1` stays
+  `{error, no_root}` and the motes print "Not reachable yet" for good.
+  Workaround: start the simulation first, or restart the root.
+  Fix: `slip_link` sends `?M` again every few seconds until the MAC
+  arrives.
+- The send form's drop-down is built once, when `index.yaws` runs
+  (seen in v0.2.3c): a node that joins later is missing until a full
+  reload. Fix in v0.2.3d: the drop-down refreshes when it gets focus.
 - `!V` (set channel / PAN ID) is decoded since v0.0.2 but not yet sent
   by `slip_link`; needed for real radios (v0.3.0).
 - NHC extension headers are still kept raw; the RPL hop-by-hop
@@ -194,7 +217,9 @@ flowchart LR
 - 6LoWPAN fragmentation (keep payloads small)
 - TSCH (CSMA only, done inside slip-radio)
 - AMICCOM / partner hardware (its stack is closed; see the
-  `tunslip6` notes)
+  `tunslip6` notes). That work is in the separate `wisun_ami_demo`
+  repo. Amiccom's SDK has CoAP sample code; it gets looked at there
+  once the real nodes arrive, not before.
 
 ---
 

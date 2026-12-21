@@ -1,40 +1,116 @@
-%%% HTML for the wisun_store web page (v0.2.2), as pure functions: the
-%%% .yaws pages read Mnesia and hand the rows here, so everything that
-%%% builds the page can be tested without Yaws. Every value that comes
-%%% from the mesh is escaped. Times are Unix seconds.
+%%% The wisun_store web page as Yaws ehtml terms (v0.2.2, ehtml since
+%%% v0.2.3c). The .yaws pages read Mnesia and return
+%%% {ehtml, wisun_web_html:...}; everything here is plain Erlang terms,
+%%% so it is tested without Yaws.
+%%%
+%%% Yaws 2.2.0 does not escape text in ehtml (yaws_api:ehtml_expand/1
+%%% has its htmlize call commented out), so every value that comes from
+%%% the mesh goes through text/1. Times are Unix seconds.
 -module(wisun_web_html).
 
 -include("wisun_store.hrl").
 
--export([status/2,
+-export([page/1,
+         status/2,
+         topology/1,
          nodes/2,
          rx/2,
-         topology/1,
+         sent/2,
          ago/2,
          escape/1]).
 
+-define(HTMX, "https://cdn.jsdelivr.net/npm/htmx.org@1.9.12/dist/htmx.min.js").
+
 %%====================================================================
-%% Page parts (iodata)
+%% The page
 %%====================================================================
 
-%% the wisun_status row -> one line
--spec status(#wisun_status{} | undefined, integer()) -> iodata().
+%% index.yaws: the frame; the parts are fetched by htmx every 5 s.
+%% Nodes fill the send form's drop-down (reachable ones only).
+page(Nodes) ->
+    {html, [],
+     [{head, [],
+       [{meta, [{charset, "utf-8"}]},
+        {title, [], "wisun_mesh"},
+        {script, [{src, ?HTMX}], []},
+        {style, [], css()}]},
+      {body, [],
+       [{h1, [], "wisun_mesh"},
+        live("status"),
+        {h2, [], "Topology"},
+        live("topology"),
+        {h2, [], "Nodes"},
+        live("nodes"),
+        {h2, [], "Send a message"},
+        send_form(Nodes),
+        {'div', [{id, "sent"}], []},
+        {h2, [], "Latest messages"},
+        live("rx")]}]}.
+
+%% a part of the page that htmx reloads from /Name.yaws every 5 s
+live(Name) ->
+    {'div', [{id, Name},
+             {'hx-get', "/" ++ Name ++ ".yaws"},
+             {'hx-trigger', "load, every 5s"}],
+     []}.
+
+send_form(Nodes) ->
+    {form, [{'hx-post', "/send.yaws"},
+            {'hx-target', "#sent"}],
+     [{select, [{name, "to"}],
+       [{option, [], text(Id)} || #wisun_node{id = Id, reachable = true} <- Nodes]},
+      " ",
+      {input, [{name, "text"},
+               {size, "40"},
+               {placeholder, "hi from the web"}]},
+      " ",
+      {button, [{type, "submit"}], "Send"}]}.
+
+css() ->
+    "body { font-family: sans-serif; margin: 1.5em; color: #222; }\n"
+    "h1 { margin-bottom: 0.2em; }\n"
+    "h2 { margin-top: 1.4em; font-size: 1.1em; }\n"
+    "table { border-collapse: collapse; }\n"
+    "th, td { border-bottom: 1px solid #ddd; padding: 0.3em 0.8em; text-align: left; }\n"
+    "th { background: #f4f4f4; }\n"
+    "tr.unreachable td { color: #999; }\n"
+    ".status.online { color: #1a7f37; }\n"
+    ".status.offline { color: #b42318; }\n"
+    ".empty, .status.unknown { color: #777; }\n"
+    ".sent { color: #1a7f37; }\n"
+    ".notsent { color: #b42318; }\n"
+    ".data { font-family: monospace; }\n"
+    "ul.tree, ul.tree ul { list-style: none; margin: 0; padding-left: 1.4em; }\n"
+    "ul.tree { padding-left: 0; }\n"
+    "ul.tree li { position: relative; padding: 0.15em 0 0.15em 1em; }\n"
+    "ul.tree ul li { border-left: 1px solid #bbb; }\n"
+    "ul.tree ul li:last-child { border-left-color: transparent; }\n"
+    "ul.tree ul li::before { content: \"\"; position: absolute; left: -1px; top: 0;"
+    " width: 0.8em; height: 0.9em; border-left: 1px solid #bbb; border-bottom: 1px solid #bbb; }\n"
+    "ul.tree .root { font-weight: bold; }\n"
+    "ul.tree .hops, ul.tree .via { color: #666; font-size: 0.9em; }\n"
+    "ul.tree li.unreachable > .id { color: #999; text-decoration: line-through; }\n"
+    ".lost { color: #b42318; margin-bottom: 0.2em; }\n".
+
+%%====================================================================
+%% The parts
+%%====================================================================
+
+%% status.yaws
 status(undefined, _Now) ->
-    <<"<p class=\"status unknown\">wisun_mesh: no status yet</p>">>;
+    {p, [{class, "status unknown"}], "wisun_mesh: no status yet"};
 status(#wisun_status{online = true, at = At}, Now) ->
-    [<<"<p class=\"status online\">wisun_mesh: online (since ">>, ago(At, Now), <<")</p>">>];
+    {p, [{class, "status online"}], ["wisun_mesh: online (since ", ago(At, Now), ")"]};
 status(#wisun_status{at = At}, Now) ->
-    [<<"<p class=\"status offline\">wisun_mesh: offline (since ">>, ago(At, Now), <<")</p>">>].
+    {p, [{class, "status offline"}], ["wisun_mesh: offline (since ", ago(At, Now), ")"]}.
 
-%% the wisun_node rows -> a table, in the order given
--spec nodes([#wisun_node{}], integer()) -> iodata().
+%% nodes.yaws: one row per node, in the order given
 nodes([], _Now) ->
-    <<"<p class=\"empty\">No nodes yet.</p>">>;
+    empty("No nodes yet.");
 nodes(Nodes, Now) ->
-    [<<"<table class=\"nodes\">\n"
-       "<tr><th>Node</th><th>Parent</th><th>Hops</th><th>Reachable</th><th>Last heard</th></tr>\n">>,
-     [node_row(N, Now) || N <- Nodes],
-     <<"</table>\n">>].
+    {table, [{class, "nodes"}],
+     [header(["Node", "Parent", "Hops", "Reachable", "Last heard"])
+      | [node_row(N, Now) || N <- Nodes]]}.
 
 node_row(#wisun_node{id = Id,
                      parent = Parent,
@@ -42,196 +118,204 @@ node_row(#wisun_node{id = Id,
                      reachable = Reachable,
                      last_heard = Last},
          Now) ->
-    [<<"<tr class=\"">>, reachable_class(Reachable), <<"\"><td>">>,
-     text(Id),
-     <<"</td><td>">>,
-     text(Parent),
-     <<"</td><td>">>,
-     hops(Hops),
-     <<"</td><td>">>,
-     case Reachable of
-         true ->
-             <<"yes">>;
-         _ ->
-             <<"no">>
-     end,
-     <<"</td><td>">>,
-     ago(Last, Now),
-     <<"</td></tr>\n">>].
+    {tr, [{class, reachable(Reachable)}],
+     [{td, [], text(Id)},
+      {td, [], text(Parent)},
+      {td, [], hops(Hops)},
+      {td, [], yes_no(Reachable)},
+      {td, [], ago(Last, Now)}]}.
 
-reachable_class(true) ->
-    <<"reachable">>;
-reachable_class(_) ->
-    <<"unreachable">>.
-
-%% the wisun_rx rows -> a table, in the order given (rx/1 gives newest
-%% first)
--spec rx([#wisun_rx{}], integer()) -> iodata().
+%% rx.yaws: one row per message, in the order given (newest first)
 rx([], _Now) ->
-    <<"<p class=\"empty\">No messages yet.</p>">>;
+    empty("No messages yet.");
 rx(Rows, Now) ->
-    [<<"<table class=\"rx\">\n"
-       "<tr><th>When</th><th>From</th><th>Hops</th><th>Message</th></tr>\n">>,
-     [rx_row(R, Now) || R <- Rows],
-     <<"</table>\n">>].
+    {table, [{class, "rx"}],
+     [header(["When", "From", "Hops", "Message"])
+      | [rx_row(R, Now) || R <- Rows]]}.
 
 rx_row(#wisun_rx{from = From, hops = Hops, text = Text, data = Data, at = At}, Now) ->
-    [<<"<tr><td>">>,
-     ago(At, Now),
-     <<"</td><td>">>,
-     text(From),
-     <<"</td><td>">>,
-     hops(Hops),
-     <<"</td><td>">>,
-     case Text of
-         undefined ->
-             [<<"<span class=\"data\">data: ">>, text(Data), <<"</span>">>];
-         _ ->
-             text(Text)
-     end,
-     <<"</td></tr>\n">>].
+    {tr, [],
+     [{td, [], ago(At, Now)},
+      {td, [], text(From)},
+      {td, [], hops(Hops)},
+      {td, [], message(Text, Data)}]}.
 
-%% the wisun_node rows -> the routing tree as nested lists (v0.2.3):
-%% the root (a parent that is not a node itself, and the parent of the
-%% one-hop nodes), its children in address order, theirs below them.
-%% Unreachable nodes stay under their last parent, in grey. Nodes that
-%% cannot be reached from the root (parent not known yet, or a parent
-%% loop) are listed under "Not connected". Depth is capped at 64.
--spec topology([#wisun_node{}]) -> iodata().
+%% text if the node sent text, otherwise its data in base64
+message(undefined, Data) ->
+    {span, [{class, "data"}], ["data: ", text(Data)]};
+message(Text, _Data) ->
+    text(Text).
+
+%% send.yaws: what became of the form. UDP has no receipt, so "ok"
+%% only means it was published on <prefix>/tx for wisun_mesh to send.
+sent(To, ok) ->
+    {p, [{class, "sent"}], ["Handed to the mesh for ", text(To)]};
+sent(_To, {error, Reason}) ->
+    {p, [{class, "notsent"}], ["Not sent: ", text(io_lib:format("~p", [Reason]))]}.
+
+%%====================================================================
+%% topology.yaws: the routing tree (v0.2.3a)
+%%====================================================================
+
+%% The root is the parent of the one-hop nodes that is not a node
+%% itself. Its children follow in address order, theirs below them.
+%% Unreachable nodes stay under their last parent. Nodes the root
+%% cannot reach (parent not known yet, a parent loop) are listed under
+%% "Not connected".
+%%
+%% This ends: every node has one parent, so a node reached from a root
+%% has a chain of parents ending at that root and cannot be in a loop.
 topology([]) ->
-    <<"<p class=\"empty\">No nodes yet.</p>">>;
+    empty("No nodes yet.");
 topology(Nodes) ->
-    IdSet = sets:from_list([Id || #wisun_node{id = Id} <- Nodes], [{version, 2}]),
-    Children = maps:map(fun(_Parent, Kids) -> lists:keysort(#wisun_node.id, Kids) end,
-                        lists:foldl(fun(#wisun_node{parent = P} = N, Acc) ->
-                                            maps:update_with(P, fun(L) -> [N | L] end, [N], Acc)
-                                    end,
-                                    #{},
-                                    Nodes)),
+    Children = children(Nodes),
+    {Trees, Placed} = lists:unzip([root(R, Children) || R <- roots(Nodes)]),
+    InTree = lists:append(Placed),
+    Lost = [N || #wisun_node{id = Id} = N <- by_id(Nodes),
+                 not lists:member(Id, InTree)],
+    [tree(Trees), lost(Lost)].
+
+%% Parent => its children, each list in address order
+children(Nodes) ->
+    lists:foldl(fun(#wisun_node{parent = P} = N, M) ->
+                        M#{P => by_id([N | maps:get(P, M, [])])}
+                end,
+                #{},
+                Nodes).
+
+%% parents that are not nodes; of these, the parents of one-hop nodes
+%% (a parent whose row has not arrived yet is not a root)
+roots(Nodes) ->
+    Ids = [Id || #wisun_node{id = Id} <- Nodes],
     Outside = lists:usort([P || #wisun_node{parent = P} <- Nodes,
                                 P =/= undefined,
-                                not sets:is_element(P, IdSet)]),
-    Roots = case lists:usort([P || #wisun_node{parent = P, hops = 1} <- Nodes,
-                                   lists:member(P, Outside)]) of
-                [] ->
-                    Outside;
-                OneHop ->
-                    OneHop
-            end,
-    {Trees, Seen} = lists:mapfoldl(fun(Root, S) ->
-                                           {Sub, S1} = subtree(Root, Children, S, 1),
-                                           {[<<"<li><span class=\"root\">">>, text(Root),
-                                             <<"</span> <span class=\"hops\">root</span>">>,
-                                             Sub,
-                                             <<"</li>\n">>],
-                                            S1}
-                                   end,
-                                   sets:new([{version, 2}]),
-                                   Roots),
-    Lost = [N || #wisun_node{id = Id} = N <- lists:keysort(#wisun_node.id, Nodes),
-                 not sets:is_element(Id, Seen)],
-    [case Trees of
-         [] ->
-             [];
-         _ ->
-             [<<"<ul class=\"tree\">\n">>, Trees, <<"</ul>\n">>]
-     end,
-     lost(Lost)].
-
-%% the children of Parent and everything below them
-subtree(_Parent, _Children, Seen, Depth) when Depth > 64 ->
-    {[], Seen};
-subtree(Parent, Children, Seen, Depth) ->
-    case [N || #wisun_node{id = Id} = N <- maps:get(Parent, Children, []),
-               not sets:is_element(Id, Seen)] of
+                                not lists:member(P, Ids)]),
+    case lists:usort([P || #wisun_node{parent = P, hops = 1} <- Nodes,
+                           lists:member(P, Outside)]) of
         [] ->
-            {[], Seen};
-        Kids ->
-            {Items, Seen1} =
-                lists:mapfoldl(fun(#wisun_node{id = Id} = N, S) ->
-                                       {Sub, S1} = subtree(Id, Children, sets:add_element(Id, S), Depth + 1),
-                                       {[tree_item(N), Sub, <<"</li>\n">>], S1}
-                               end,
-                               Seen,
-                               Kids),
-            {[<<"<ul>\n">>, Items, <<"</ul>\n">>], Seen1}
+            Outside;
+        OneHop ->
+            OneHop
     end.
 
-%% <li> opened for a node: its address and how far it is
-tree_item(#wisun_node{id = Id, hops = Hops, reachable = Reachable}) ->
-    [<<"<li class=\"">>, reachable_class(Reachable), <<"\"><span class=\"id\">">>,
-     text(Id),
-     <<"</span> <span class=\"hops\">">>,
-     case {Reachable, Hops} of
-         {true, 1} ->
-             <<"1 hop">>;
-         {true, H} when is_integer(H) ->
-             <<(integer_to_binary(H))/binary, " hops">>;
-         {true, _} ->
-             <<"-">>;
-         _ ->
-             <<"not reachable">>
-     end,
-     <<"</span>">>].
+%% {the root's <li>, the ids placed under it}
+root(Root, Children) ->
+    {Sub, Placed} = below(Root, Children),
+    {{li, [],
+      [{span, [{class, "root"}], text(Root)},
+       " ",
+       {span, [{class, "hops"}], "root"}
+       | Sub]},
+     Placed}.
+
+%% {[<ul>] or [], ids placed} for everything under Parent
+below(Parent, Children) ->
+    case maps:get(Parent, Children, []) of
+        [] ->
+            {[], []};
+        Kids ->
+            {Items, Placed} = lists:unzip([branch(K, Children) || K <- Kids]),
+            {[{ul, [], Items}], lists:append(Placed)}
+    end.
+
+branch(#wisun_node{id = Id} = N, Children) ->
+    {Sub, Placed} = below(Id, Children),
+    {{li, [{class, reachable(N#wisun_node.reachable)}], item(N) ++ Sub},
+     [Id | Placed]}.
+
+%% a node's address and how far it is
+item(#wisun_node{id = Id, hops = Hops, reachable = Reachable}) ->
+    [{span, [{class, "id"}], text(Id)},
+     " ",
+     {span, [{class, "hops"}], distance(Reachable, Hops)}].
+
+distance(true, 1) ->
+    "1 hop";
+distance(true, Hops) when is_integer(Hops) ->
+    integer_to_list(Hops) ++ " hops";
+distance(true, _) ->
+    "-";
+distance(_, _) ->
+    "not reachable".
+
+tree([]) ->
+    [];
+tree(Items) ->
+    {ul, [{class, "tree"}], Items}.
 
 lost([]) ->
     [];
 lost(Nodes) ->
-    [<<"<p class=\"lost\">Not connected:</p>\n<ul class=\"tree lost\">\n">>,
-     [[tree_item(N), <<" <span class=\"via\">via ">>, text(P), <<"</span></li>\n">>]
-      || #wisun_node{parent = P} = N <- Nodes],
-     <<"</ul>\n">>].
+    [{p, [{class, "lost"}], "Not connected:"},
+     {ul, [{class, "tree lost"}],
+      [{li, [{class, reachable(R)}],
+        item(N) ++ [" ", {span, [{class, "via"}], ["via ", text(P)]}]}
+       || #wisun_node{parent = P, reachable = R} = N <- Nodes]}].
 
 %%====================================================================
 %% Small helpers
 %%====================================================================
 
 %% Then, seen from Now: "5 s ago", "3 min ago", "2 h ago", "4 d ago"
--spec ago(integer() | undefined, integer()) -> binary().
 ago(undefined, _Now) ->
-    <<"-">>;
+    "-";
 ago(Then, Now) ->
-    S = max(Now - Then, 0),
-    if
-        S < 60 ->
-            <<(integer_to_binary(S))/binary, " s ago">>;
-        S < 3600 ->
-            <<(integer_to_binary(S div 60))/binary, " min ago">>;
-        S < 86400 ->
-            <<(integer_to_binary(S div 3600))/binary, " h ago">>;
-        true ->
-            <<(integer_to_binary(S div 86400))/binary, " d ago">>
-    end.
+    ago(max(Now - Then, 0)).
+
+ago(S) when S < 60 ->
+    integer_to_list(S) ++ " s ago";
+ago(S) when S < 3600 ->
+    integer_to_list(S div 60) ++ " min ago";
+ago(S) when S < 86400 ->
+    integer_to_list(S div 3600) ++ " h ago";
+ago(S) ->
+    integer_to_list(S div 86400) ++ " d ago".
 
 %% &, <, >, " and ' as HTML entities
--spec escape(binary()) -> binary().
 escape(Bin) ->
-    << <<(escape_char(C))/binary>> || <<C>> <= Bin >>.
+    << <<(entity(C))/binary>> || <<C>> <= Bin >>.
 
-escape_char($&) ->
+entity($&) ->
     <<"&amp;">>;
-escape_char($<) ->
+entity($<) ->
     <<"&lt;">>;
-escape_char($>) ->
+entity($>) ->
     <<"&gt;">>;
-escape_char($") ->
+entity($") ->
     <<"&quot;">>;
-escape_char($') ->
+entity($') ->
     <<"&#39;">>;
-escape_char(C) ->
+entity(C) ->
     <<C>>.
 
 %% a value from the mesh, escaped; undefined as "-"
 text(undefined) ->
-    <<"-">>;
+    "-";
 text(Bin) when is_binary(Bin) ->
     escape(Bin);
-text(Other) ->
-    escape(iolist_to_binary(io_lib:format("~p", [Other]))).
+text(Chars) ->
+    escape(iolist_to_binary(Chars)).
 
 hops(undefined) ->
-    <<"-">>;
-hops(H) when is_integer(H) ->
-    integer_to_binary(H);
-hops(Other) ->
-    text(Other).
+    "-";
+hops(Hops) ->
+    integer_to_list(Hops).
+
+yes_no(true) ->
+    "yes";
+yes_no(_) ->
+    "no".
+
+reachable(true) ->
+    "reachable";
+reachable(_) ->
+    "unreachable".
+
+header(Titles) ->
+    {tr, [], [{th, [], T} || T <- Titles]}.
+
+empty(Text) ->
+    {p, [{class, "empty"}], Text}.
+
+by_id(Nodes) ->
+    lists:keysort(#wisun_node.id, Nodes).
