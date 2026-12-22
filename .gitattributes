@@ -1,2 +1,4 @@
 * text=auto eol=lf
 *.pcap binary
+# a copy of a third-party file: keep it byte for byte
+wisun_store/priv/www/js/*.js binary

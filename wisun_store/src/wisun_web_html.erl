@@ -3,6 +3,11 @@
 %%% {ehtml, wisun_web_html:...}; everything here is plain Erlang terms,
 %%% so it is tested without Yaws.
 %%%
+%%% Keeping an open tab current (v0.2.3d): the frame carries the
+%%% version of this module, and every 30 s the tab asks version.yaws
+%%% whether that is still the running one; the send form's drop-down
+%%% fills itself from targets.yaws. htmx is served from priv/www/js.
+%%%
 %%% Yaws 2.2.0 does not escape text in ehtml (yaws_api:ehtml_expand/1
 %%% has its htmlize call commented out), so every value that comes from
 %%% the mesh goes through text/1. Times are Unix seconds.
@@ -11,6 +16,9 @@
 -include("wisun_store.hrl").
 
 -export([page/1,
+         version/0,
+         update/3,
+         targets/2,
          status/2,
          topology/1,
          nodes/2,
@@ -19,15 +27,16 @@
          ago/2,
          escape/1]).
 
--define(HTMX, "https://cdn.jsdelivr.net/npm/htmx.org@1.9.12/dist/htmx.min.js").
+%% htmx 1.9.12, a copy in priv/www/js (no CDN)
+-define(HTMX, "/js/htmx.min.js").
 
 %%====================================================================
 %% The page
 %%====================================================================
 
 %% index.yaws: the frame; the parts are fetched by htmx every 5 s.
-%% Nodes fill the send form's drop-down (reachable ones only).
-page(Nodes) ->
+%% Version is version/0 when the frame was made.
+page(Version) ->
     {html, [],
      [{head, [],
        [{meta, [{charset, "utf-8"}]},
@@ -36,13 +45,14 @@ page(Nodes) ->
         {style, [], css()}]},
       {body, [],
        [{h1, [], "wisun_mesh"},
+        update_check(Version),
         live("status"),
         {h2, [], "Topology"},
         live("topology"),
         {h2, [], "Nodes"},
         live("nodes"),
         {h2, [], "Send a message"},
-        send_form(Nodes),
+        send_form(),
         {'div', [{id, "sent"}], []},
         {h2, [], "Latest messages"},
         live("rx")]}]}.
@@ -54,11 +64,28 @@ live(Name) ->
              {'hx-trigger', "load, every 5s"}],
      []}.
 
-send_form(Nodes) ->
+%% every 30 s: is this frame still the running version? The message
+%% box goes along, so version.yaws knows whether a reload would lose
+%% what is being typed.
+update_check(Version) ->
+    {'div', [{id, "update"},
+             {'hx-get', "/version.yaws?v=" ++ Version},
+             {'hx-include', "[name='text']"},
+             {'hx-trigger', "every 30s"}],
+     []}.
+
+%% The drop-down fills itself from targets.yaws when the page loads
+%% and again when the mouse or the keyboard comes to it, so a node that
+%% joins later is there. Its own hx-target, or it would inherit the
+%% form's #sent.
+send_form() ->
     {form, [{'hx-post', "/send.yaws"},
             {'hx-target', "#sent"}],
-     [{select, [{name, "to"}],
-       [{option, [], text(Id)} || #wisun_node{id = Id, reachable = true} <- Nodes]},
+     [{select, [{name, "to"},
+                {'hx-get', "/targets.yaws"},
+                {'hx-trigger', "load, mouseenter, focus"},
+                {'hx-target', "this"}],
+       []},
       " ",
       {input, [{name, "text"},
                {size, "40"},
@@ -90,7 +117,45 @@ css() ->
     "ul.tree .root { font-weight: bold; }\n"
     "ul.tree .hops, ul.tree .via { color: #666; font-size: 0.9em; }\n"
     "ul.tree li.unreachable > .id { color: #999; text-decoration: line-through; }\n"
-    ".lost { color: #b42318; margin-bottom: 0.2em; }\n".
+    ".lost { color: #b42318; margin-bottom: 0.2em; }\n"
+    ".update { background: #fff3cd; border: 1px solid #d4a017; padding: 0.4em 0.8em; }\n".
+
+%%====================================================================
+%% Keeping the tab current (v0.2.3d)
+%%====================================================================
+
+%% The running version of the page: this module's MD5, which changes
+%% whenever the module is rebuilt with a change.
+version() ->
+    binary_to_list(binary:encode_hex(?MODULE:module_info(md5), lowercase)).
+
+%% version.yaws: the answer to a tab whose frame is version Old, while
+%% New runs, and whose message box holds Text. Returns what out/1
+%% returns.
+update(Version, Version, _Text) ->
+    {ehtml, []};
+update(_Old, _New, "") ->
+    [{header, {"HX-Refresh", "true"}},
+     {ehtml, []}];
+update(_Old, _New, _Text) ->
+    {ehtml, reload_bar()}.
+
+reload_bar() ->
+    {p, [{class, "update"}],
+     ["This page has a new version. ",
+      {a, [{href, "/"}], "Reload"},
+      " (it reloads by itself once the message box is empty)"]}.
+
+%% targets.yaws: the drop-down's options, the reachable nodes, with To
+%% still chosen if it is one of them
+targets(Nodes, To) ->
+    [{option, chosen(Id, To), text(Id)}
+     || #wisun_node{id = Id, reachable = true} <- Nodes].
+
+chosen(Id, Id) ->
+    [{selected, "selected"}];
+chosen(_Id, _To) ->
+    [].
 
 %%====================================================================
 %% The parts

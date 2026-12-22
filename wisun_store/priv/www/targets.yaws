@@ -1,0 +1,14 @@
+<erl>
+%% the send form's drop-down: the reachable nodes, keeping ?to= chosen
+out(A) ->
+    {ehtml, wisun_web_html:targets(wisun_store_db:nodes(), to(A))}.
+
+%% the node chosen so far, as a binary like the node ids
+to(A) ->
+    case yaws_api:queryvar(A, "to") of
+        {ok, Value} ->
+            unicode:characters_to_binary(Value);
+        undefined ->
+            <<>>
+    end.
+</erl>

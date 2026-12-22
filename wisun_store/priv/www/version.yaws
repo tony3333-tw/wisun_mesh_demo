@@ -1,0 +1,16 @@
+<erl>
+%% the update check: is this tab's frame (?v=) still the running one?
+out(A) ->
+    wisun_web_html:update(query(A, "v"),
+                          wisun_web_html:version(),
+                          query(A, "text")).
+
+%% a query field as a trimmed string; a missing field is empty
+query(A, Name) ->
+    case yaws_api:queryvar(A, Name) of
+        {ok, Value} ->
+            string:trim(Value);
+        undefined ->
+            ""
+    end.
+</erl>

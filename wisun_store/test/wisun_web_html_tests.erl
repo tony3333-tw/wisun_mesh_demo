@@ -89,22 +89,62 @@ sent_test() ->
     ?assertEqual({p, [{class, "notsent"}], ["Not sent: ", <<"not_connected">>]},
                  wisun_web_html:sent(<<"fd00::204:4:4:4">>, {error, not_connected})).
 
-%% the drop-down offers reachable nodes only, escaped
+%% the frame: local htmx, the update check, a drop-down that fills itself
 page_test() ->
-    Odd = #wisun_node{id = <<"<x>">>, parent = addr(1), hops = 1, reachable = true},
-    Page = wisun_web_html:page([node(2, 1, true), node(4, undefined, false), Odd]),
-    {html, [], [_Head, {body, [], Body}]} = Page,
+    {html, [], [{head, [], Head}, {body, [], Body}]} = wisun_web_html:page("abc123"),
+    ?assert(lists:member({script, [{src, "/js/htmx.min.js"}], []}, Head)),
+    ?assert(lists:member({'div', [{id, "update"},
+                                  {'hx-get', "/version.yaws?v=abc123"},
+                                  {'hx-include', "[name='text']"},
+                                  {'hx-trigger', "every 30s"}],
+                          []},
+                         Body)),
     [Form] = [F || {form, _, _} = F <- Body],
-    {form, _, [{select, [{name, "to"}], Options} | _]} = Form,
-    ?assertEqual([{option, [], <<"fd00::202:2:2:2">>},
-                  {option, [], <<"&lt;x&gt;">>}],
-                 Options),
+    {form, _, [Select | _]} = Form,
+    ?assertEqual({select, [{name, "to"},
+                           {'hx-get', "/targets.yaws"},
+                           {'hx-trigger', "load, mouseenter, focus"},
+                           {'hx-target', "this"}],
+                  []},
+                 Select),
     %% each live part asks for its own .yaws every 5 s
     ?assert(lists:member({'div', [{id, "topology"},
                                   {'hx-get', "/topology.yaws"},
                                   {'hx-trigger', "load, every 5s"}],
                           []},
                          Body)).
+
+%% the drop-down offers reachable nodes only, escaped, keeping the choice
+targets_test() ->
+    Odd = #wisun_node{id = <<"<x>">>, parent = addr(1), hops = 1, reachable = true},
+    Nodes = [node(2, 1, true), node(4, undefined, false), Odd],
+    ?assertEqual([{option, [], <<"fd00::202:2:2:2">>},
+                  {option, [], <<"&lt;x&gt;">>}],
+                 wisun_web_html:targets(Nodes, <<>>)),
+    ?assertEqual([{option, [{selected, "selected"}], <<"fd00::202:2:2:2">>},
+                  {option, [], <<"&lt;x&gt;">>}],
+                 wisun_web_html:targets(Nodes, <<"fd00::202:2:2:2">>)),
+    %% a choice that is no longer reachable is simply not there
+    ?assertEqual(wisun_web_html:targets(Nodes, <<>>),
+                 wisun_web_html:targets(Nodes, <<"fd00::204:4:4:4">>)),
+    ?assertEqual([], wisun_web_html:targets([], <<>>)).
+
+%% same version: nothing; new version: reload, or a bar while typing
+update_test() ->
+    ?assertEqual({ehtml, []}, wisun_web_html:update("abc", "abc", "")),
+    ?assertEqual({ehtml, []}, wisun_web_html:update("abc", "abc", "half a message")),
+    ?assertEqual([{header, {"HX-Refresh", "true"}}, {ehtml, []}],
+                 wisun_web_html:update("abc", "def", "")),
+    {ehtml, {p, [{class, "update"}], Bar}} =
+        wisun_web_html:update("abc", "def", "half a message"),
+    ?assert(lists:member({a, [{href, "/"}], "Reload"}, Bar)).
+
+%% the version is the module's MD5 in hex, the same on every call
+version_test() ->
+    V = wisun_web_html:version(),
+    ?assertEqual(32, length(V)),
+    ?assert(lists:all(fun(C) -> lists:member(C, "0123456789abcdef") end, V)),
+    ?assertEqual(V, wisun_web_html:version()).
 
 tx_json_test() ->
     ?assertEqual(#{<<"to">> => <<"fd00::204:4:4:4">>, <<"text">> => <<"hi from the web">>},

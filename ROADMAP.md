@@ -4,7 +4,7 @@ Erlang border router (BR) for a 6LoWPAN/RPL mesh.
 Erlang takes over the role of Contiki-NG's `border-router.native`
 and talks directly to a **slip-radio** node.
 
-> Draft plan. Versions up to v0.2.2 are done (see
+> Draft plan. Versions up to v0.2.3 are done (see
 > `wisun_mesh/CHANGELOG.md`); later numbers are proposals.
 
 ---
@@ -182,7 +182,25 @@ flowchart TB
   arrives.
 - The send form's drop-down is built once, when `index.yaws` runs
   (seen in v0.2.3c): a node that joins later is missing until a full
-  reload. Fix in v0.2.3d: the drop-down refreshes when it gets focus.
+  reload. Fixed in v0.2.3d: the drop-down fills itself from
+  `targets.yaws`.
+- MQTT keepalive gap (seen in v0.2.3d): Mosquitto closed `wisun_store`'s
+  connection twice ("exceeded timeout", 01:53 and 02:18), and it
+  reconnected 5 s later. emqtt by default pings only when it sent no
+  bytes since its last 60 s tick; `wisun_store` sends little (PUBACKs
+  for `wisun/node`), so a PUBACK just after one tick can leave up to
+  about 119 s of silence, more than the broker's 1.5 × 60 = 90 s.
+  `wisun_mesh` publishes every few seconds and is not hit. Fix:
+  `{force_ping, true}` in both MQTT clients.
+- "online (since …)" on the page is when `wisun_store` last received
+  the retained `wisun/status`, not when wisun_mesh came online (seen in
+  v0.2.3d: it reset after a `wisun_store` reconnect). Fix: `wisun_mqtt`
+  puts the time in the message, `{"online": true, "since": …}`, and
+  the page shows that.
+- The message box keeps its text after a send, so the update check
+  shows the reload bar instead of reloading until the box is cleared
+  by hand (seen in v0.2.3d). Possible fix: clear the box after a
+  successful send.
 - `!V` (set channel / PAN ID) is decoded since v0.0.2 but not yet sent
   by `slip_link`; needed for real radios (v0.3.0).
 - NHC extension headers are still kept raw; the RPL hop-by-hop

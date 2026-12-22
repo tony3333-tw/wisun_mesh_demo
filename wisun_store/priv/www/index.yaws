@@ -1,6 +1,8 @@
 <erl>
-%% the page frame; its parts come from the other .yaws pages via htmx
+%% the page frame; its parts come from the other .yaws pages via htmx.
+%% no-cache: a reload must always get the frame of the running version.
 out(_A) ->
-    [{html, "<!DOCTYPE html>\n"},
-     {ehtml, wisun_web_html:page(wisun_store_db:nodes())}].
+    [{header, {cache_control, "no-cache"}},
+     {html, "<!DOCTYPE html>\n"},
+     {ehtml, wisun_web_html:page(wisun_web_html:version())}].
 </erl>
