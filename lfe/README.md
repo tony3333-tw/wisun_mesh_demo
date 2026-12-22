@@ -64,7 +64,7 @@ detail.
 | 1 | `slip_codec`, `slip_cmd`: SLIP framing and slip-radio commands | 130 | ✅ copied |
 | 2 | `mac154`: 802.15.4 frames | 153 | ✅ copied |
 | 3 | `lowpan`: 6LoWPAN (IPHC, NHC) | 383 | ✅ copied (3a decoding, 3b encoding) |
-| 4 | `udp`, `icmpv6` | 510 | 4a `udp` ✅; 4b `icmpv6` decoding ✅; 4c `icmpv6` encoding next |
+| 4 | `udp`, `icmpv6` | 510 | ✅ copied (4a `udp`, 4b and 4c `icmpv6`) |
 | 5 | `trickle`, `rpl_srh`, `rpl_root`: RPL, pure logic | 463 | |
 | 6 | `br_tx`, `slip_link`, `br_radio`, `br_udp`: the processes | 369 | |
 | 7 | `node_registry`, `rpl_root_server` | 479 | |
@@ -313,3 +313,52 @@ flowchart TB
    we read, and keeps any other as `#(type raw-value)`.
 5. In non-storing mode (ours), the transit option carries the parent's
    address: that is how the root learns the tree, node by node.
+
+## Step 4c: ICMPv6 encoding, checksum and the source route
+
+`encode` is `decode` backwards: `enc_body` mirrors `body`, `enc_option`
+mirrors `option`. The new part is the checksum, and the one subtle
+thing in it: which destination goes into the pseudo-header.
+
+```mermaid
+flowchart TB
+    M["msg map"] --> E1["encode/1<br/>type · code · 0 · enc_body"]
+    E1 --> E3["encode/3 src dst<br/>put checksum/3 into bytes 3-4"]
+    E1 --> B["enc_body: one clause per kind<br/>(DIO, DAO, DAO-ACK, …)"]
+    B --> O["enc_options → enc_option → tlv<br/>type · length · value"]
+
+    P["received lowpan packet"] --> OK["checksum_ok/1"]
+    OK --> F["final_dst/1"]
+    F --> Q{"routing header<br/>with segments left?"}
+    Q -- "no" --> D["the IPv6 destination"]
+    Q -- "yes" --> L["srh_last/2: the LAST address<br/>of the source route"]
+```
+
+**Why the final destination**
+
+In non-storing mode the root sends to a node deep in the tree with a
+source route. The IPv6 destination is only the first hop; the routing
+header lists the rest. But the checksum is computed once, by the sender,
+for the address the packet is finally for. Example, root → node 4:
+
+| Field | Value |
+|---|---|
+| IPv6 destination | `fd00::202:2:2:2` (node 2, the first hop) |
+| Routing header | node 3, node 4; segments left 2 |
+| Final destination, used in the checksum | `fd00::204:4:4:4` |
+
+The addresses in the routing header are compressed: all of ours start
+with the same 9 bytes as the IPv6 destination (`fd00:0:0:0:02…`), so
+`rpl_srh` sets `CmprE` = 9 and the last address carries only its last
+7 bytes, `04 00 04 00 04 00 04`. `srh_last` puts the first 9 bytes of
+the IPv6 destination in front of them, and gets `fd00::204:4:4:4` back.
+
+**Reading guide**
+
+1. Read `enc_body` next to `body` (step 4b): the same fields, in the
+   same order; reserved bits go out as zero. The D flag of DAO and
+   DAO-ACK is worked out from the data: `(bit (=/= dodag-id 'undefined))`.
+2. `encode/3` builds the message with a zero checksum, computes the
+   checksum over it, and puts the value in.
+3. `final_dst` and `srh_last` are the only place in the stack that has
+   to look inside the routing header; `rpl_srh` (step 5) builds it.
