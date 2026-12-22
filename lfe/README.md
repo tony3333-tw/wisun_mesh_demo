@@ -62,7 +62,7 @@ detail.
 | 1 | `slip_codec`, `slip_cmd`: SLIP framing and slip-radio commands | 130 | ✅ copied |
 | 2 | `mac154`: 802.15.4 frames | 153 | ✅ copied |
 | 3 | `lowpan`: 6LoWPAN (IPHC, NHC) | 383 | ✅ copied (3a decoding, 3b encoding) |
-| 4 | `udp`, `icmpv6` | 510 | |
+| 4 | `udp`, `icmpv6` | 510 | 4a `udp` ✅ copied; 4b `icmpv6` next |
 | 5 | `trickle`, `rpl_srh`, `rpl_root`: RPL, pure logic | 463 | |
 | 6 | `br_tx`, `slip_link`, `br_radio`, `br_udp`: the processes | 369 | |
 | 7 | `node_registry`, `rpl_root_server` | 479 | |
@@ -228,3 +228,38 @@ flowchart TB
 4. `enc_nhc` walks the extension headers; the last one says "next is
    compressed" only when UDP follows, which is how the decoder's `nhc`
    loop knows when to stop.
+
+## Step 4a: UDP
+
+After `lowpan`, a packet with `next_header` 17 carries a plain UDP
+datagram: 8 bytes of header, then the data (the motes' "hello N").
+`udp` reads and writes that header and its checksum.
+
+```mermaid
+flowchart LR
+    subgraph IN["receiving"]
+        P["lowpan packet<br/>next_header 17"] --> D["udp:decode/1<br/>ports, length, checksum, data"]
+        P --> OK["udp:checksum_ok/1<br/>sum over pseudo header + datagram = #xffff?"]
+    end
+    subgraph OUT["sending"]
+        E["udp:encode/5<br/>src dst ports data"] --> Z["datagram with checksum 0"] --> C["checksum/3"] --> W["datagram with checksum<br/>→ lowpan packet payload"]
+    end
+    PH["pseudo header:<br/>src (16) · final dst (16) · length (4)<br/>· 3 zero bytes · 17"]
+    PH -.-> OK
+    PH -.-> C
+```
+
+**Reading guide**
+
+1. `decode/1` is one clause and a guard: the length field must equal
+   8 + the data size, or the datagram is malformed.
+2. The checksum covers more than the datagram: a "pseudo header" with
+   the IPv6 source, the final destination, the length and next header
+   17 comes first. Both `checksum/3` and `checksum_ok/1` build that same
+   binary; one computes the value, the other checks that the whole sum
+   comes out as `#xffff`.
+3. "Final destination" matters with source routing: when the packet
+   carries a routing header, the destination in the IPv6 header is only
+   the next hop. `icmpv6:final_dst/1` (step 4b) finds the real one.
+4. `ones_sum` and `fold` are the internet checksum: add 16-bit words,
+   then fold the carries back in until the sum fits in 16 bits.
