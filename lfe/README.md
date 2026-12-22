@@ -52,6 +52,8 @@ detail.
 | `<<A:16/binary, R/binary>>` | `(binary (a binary (size 16)) (r binary))` |
 | `<<Len, Data:Len/binary, R/binary>> = R1` | `((binary len (data binary (size len)) (r binary)) r1)` in a `let*` |
 | `P = <<...>>` in a clause head | `(= (binary ...) p)` |
+| `case Test of true -> A; false -> B end` | `(if test a b)` |
+| `[N \|\| {N, P} <- L, P =:= X]` | `(lc ((<- `` `#(,n ,p) `` (when (=:= p x)) l)) n)` |
 
 ## Plan: one step per group of modules, bottom-up along the data path
 
@@ -59,7 +61,7 @@ detail.
 |---|---|---|---|
 | 1 | `slip_codec`, `slip_cmd`: SLIP framing and slip-radio commands | 130 | ✅ copied |
 | 2 | `mac154`: 802.15.4 frames | 153 | ✅ copied |
-| 3 | `lowpan`: 6LoWPAN (IPHC, NHC) | 383 | 3a decoding ✅ copied; 3b encoding next |
+| 3 | `lowpan`: 6LoWPAN (IPHC, NHC) | 383 | ✅ copied (3a decoding, 3b encoding) |
 | 4 | `udp`, `icmpv6` | 510 | |
 | 5 | `trickle`, `rpl_srh`, `rpl_root`: RPL, pure logic | 463 | |
 | 6 | `br_tx`, `slip_link`, `br_radio`, `br_udp`: the processes | 369 | |
@@ -186,3 +188,43 @@ flowchart TB
 5. Errors: a missing clause, `(error 'reserved)` and
    `(error 'udp_checksum_elided)` all end in `decode/4`'s `try` as
    `#(error malformed)`.
+
+## Step 3b: 6LoWPAN, encoding
+
+`encode` is `decode` backwards, and it makes the same choices as
+Contiki-NG's `sicslowpan`, so a packet decoded from a real frame encodes
+back to the same bytes. `lowpan_encode_tests.erl` checks this on every
+frame in `test/captures/` (74 sent by the native border router, 81 sent
+by the nodes in Cooja).
+
+```mermaid
+flowchart TB
+    P["packet map + MAC src / dst"] --> E["encode/4: one let*,<br/>each enc_ helper → #(flag inline-bits)"]
+    E --> T["enc_tf: traffic class + flow label<br/>(elide what is 0)"]
+    E --> H["enc_hlim: 1 / 64 / 255 → no byte"]
+    E --> S["enc_src / enc_dst"]
+    S --> U["enc_unicast: prefix_ctx →<br/>link-local, a context, or none (inline 16 bytes)"]
+    U --> I["enc_iid: the same IID as from the MAC?<br/>→ elide it; else 16 bits or 8 bytes inline"]
+    S --> MC["enc_mcast: ff02::XX → 1 byte, …"]
+    E --> C["enc_cid: context byte if a context is used"]
+    E --> N["enc_nhc: extension headers, then UDP NHC<br/>(enc_udp_ports: 4, 8 or 16 bits per port)"]
+    T & H & U & I & MC & C & N --> B["one binary:<br/>011 + flags, then the inline bits<br/>in the same order decode reads them"]
+```
+
+**Reading guide**
+
+1. Read `encode/4` next to `iphc/4` from step 3a: the same fields, the
+   same order. The `let*` gets a flag and its inline bits from each
+   `enc_` helper; the final `binary` puts the flags first and the bits
+   after them.
+2. Each `enc_` helper is the mirror of a decoding helper: `enc_hlim` of
+   `hlim`, `enc_tf` of `tf`, `enc_mcast` of `dst_addr`'s multicast
+   clauses, `enc_udp_ports` of `udp_ports`. Their clauses go from the
+   most compressed case to the least, so the first that fits wins.
+3. `enc_iid` is the one place where the LFE differs a little: the Erlang
+   matches against the already-bound `IID` in a `case`; here it is the
+   guard `(when (=:= made iid))`, which says the same thing more
+   plainly.
+4. `enc_nhc` walks the extension headers; the last one says "next is
+   compressed" only when UDP follows, which is how the decoder's `nhc`
+   loop knows when to stop.

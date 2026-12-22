@@ -3,8 +3,7 @@
 ;;;           extension header NHC, UDP NHC. No fragments yet.
 ;;;
 ;;; LFE reading copy of wisun_mesh/src/lowpan.erl (v0.2.3).
-;;; Step 3a: decoding. The encoding half (encode/3,4 and the enc_
-;;; functions) follows in step 3b.
+;;; Copied in two steps: 3a decoding, 3b encoding.
 
 (defmodule lowpan
   "6LoWPAN IPHC. encode/3 makes the same choices as Contiki-NG's
@@ -184,4 +183,158 @@
   ([0 (binary (csum (size 16)) (r binary))] `#(,csum ,r))
   ([1 _r] (error 'udp_checksum_elided)))
 
-;;; Encoding: step 3b
+;;; ================================================================
+;;; Encoding
+
+(defun encode (packet mac-src mac-dst)
+  "packet mac-src mac-dst -> payload
+  The 802.15.4 payload for packet, eliding what mac-src and mac-dst
+  make known."
+  (encode packet mac-src mac-dst (default_contexts)))
+
+(defun encode
+  ([(map 'traffic_class tc 'flow_label fl 'hop_limit hop
+         'src src 'dst dst 'ext ext 'next_header next 'payload payload)
+    mac-src mac-dst ctx]
+   (let* ((`#(,tf ,tf-bits) (enc_tf tc fl))
+          (nh (if (orelse (=/= ext ()) (=:= next 17)) 1 0))
+          (next-bits (case nh
+                       (0 (binary next))
+                       (1 #b())))
+          (`#(,hlim ,hop-bits) (enc_hlim hop))
+          (`#(,sac ,sam ,sci ,src-bits) (enc_src src mac-src ctx))
+          (`#(,m ,dac ,dam ,dci ,dst-bits) (enc_dst dst mac-dst ctx))
+          (`#(,cid ,cid-bits) (enc_cid sac sam sci m dac dci)))
+     (binary (#b011 (size 3)) (tf (size 2)) (nh (size 1)) (hlim (size 2))
+             (cid (size 1)) (sac (size 1)) (sam (size 2))
+             (m (size 1)) (dac (size 1)) (dam (size 2))
+             (cid-bits binary)
+             (tf-bits binary)
+             (next-bits binary)
+             (hop-bits binary)
+             (src-bits binary)
+             (dst-bits binary)
+             ((enc_nhc ext next payload) binary)))))
+
+;; Traffic class is DSCP then ECN; inline order is ECN then DSCP.
+(defun enc_tf
+  ([0 0] #(3 #b()))
+  ([tc 0]
+   `#(2 ,(binary ((band tc 3) (size 2)) ((bsr tc 2) (size 6)))))
+  ([tc fl] (when (=:= (bsr tc 2) 0))
+   `#(1 ,(binary (tc (size 2)) (0 (size 2)) (fl (size 20)))))
+  ([tc fl]
+   `#(0 ,(binary ((band tc 3) (size 2)) ((bsr tc 2) (size 6))
+                 (0 (size 4)) (fl (size 20))))))
+
+(defun enc_hlim
+  ([1] #(1 #b()))
+  ([64] #(2 #b()))
+  ([255] #(3 #b()))
+  ([hop] `#(0 ,(binary hop))))
+
+;; -> #(sac sam context-id inline-bits)
+(defun enc_src
+  ;; The unspecified address ::.
+  ([(binary (0 (size 128))) _mac _ctx] #(1 0 0 #b()))
+  ([addr mac ctx] (enc_unicast addr mac ctx)))
+
+;; -> #(m dac dam context-id inline-bits)
+(defun enc_dst
+  ([(= (binary #xff (_ binary)) addr) _mac _ctx]
+   (let ((`#(,dam ,bits) (enc_mcast addr)))
+     `#(1 0 ,dam 0 ,bits)))
+  ([addr mac ctx]
+   (let ((`#(,dac ,dam ,dci ,bits) (enc_unicast addr mac ctx)))
+     `#(0 ,dac ,dam ,dci ,bits))))
+
+(defun enc_unicast
+  ([(= (binary (prefix binary (size 8)) (iid binary (size 8))) addr) mac ctx]
+   (case (prefix_ctx prefix ctx)
+     ('link_local
+      (let ((`#(,am ,bits) (enc_iid iid mac)))
+        `#(0 ,am 0 ,bits)))
+     (`#(ctx ,n)
+      (let ((`#(,am ,bits) (enc_iid iid mac)))
+        `#(1 ,am ,n ,bits)))
+     ('none
+      `#(0 0 0 ,addr)))))
+
+(defun prefix_ctx
+  ([(binary (#xfe80 (size 16)) (0 (size 48))) _ctx] 'link_local)
+  ([prefix ctx]
+   (case (lists:sort (lc ((<- `#(,n ,p) (when (=:= p prefix)) (maps:to_list ctx))) n))
+     ((cons n _) `#(ctx ,n))
+     (() 'none))))
+
+;; Elide the interface id when the MAC address gives the same one.
+(defun enc_iid (iid mac)
+  (case (iid mac)
+    (made (when (=:= made iid)) #(3 #b()))
+    (_ (enc_iid_inline iid))))
+
+(defun enc_iid_inline
+  ([(binary 0 0 0 #xff #xfe 0 (s (size 16)))] `#(2 ,(binary (s (size 16)))))
+  ([iid] `#(1 ,iid)))
+
+(defun enc_mcast
+  ;; ff02::00XX
+  ([(binary (#xff02 (size 16)) (0 (size 104)) b)] `#(3 ,(binary b)))
+  ;; ffXX::00XX:XXXX
+  ([(binary #xff f (0 (size 88)) (b binary (size 3)))] `#(2 ,(binary f (b binary))))
+  ;; ffXX::00XX:XXXX:XXXX
+  ([(binary #xff f (0 (size 72)) (b binary (size 5)))] `#(1 ,(binary f (b binary))))
+  ([addr] `#(0 ,addr)))
+
+;; The context byte is sent whenever a context is used (as Contiki-NG
+;; does).
+(defun enc_cid (sac sam sci m dac dci)
+  (if (orelse (andalso (=:= sac 1) (=/= sam 0))
+              (andalso (=:= m 0) (=:= dac 1)))
+    `#(1 ,(binary (sci (size 4)) (dci (size 4))))
+    #(0 #b())))
+
+;;; NHC: extension headers, then UDP (or the payload inline)
+
+(defun enc_nhc
+  ([() 17 (binary (src-port (size 16)) (dst-port (size 16))
+                  (_len (size 16)) (csum (size 16)) (data binary))]
+   (binary ((enc_udp_ports src-port dst-port) binary)
+           (csum (size 16))
+           (data binary)))
+  ([() _next payload] payload)
+  ([(cons `#(,name ,data) rest) next payload]
+   (let ((`#(,nh ,inline) (if (orelse (=/= rest ()) (=:= next 17))
+                            #(1 #b())
+                            `#(0 ,(binary next)))))
+     (binary (#b1110 (size 4))
+             ((ext_id name) (size 3))
+             (nh (size 1))
+             (inline binary)
+             ((byte_size data))
+             (data binary)
+             ((enc_nhc rest next payload) binary)))))
+
+(defun ext_id
+  (['hop_by_hop] 0)
+  (['routing] 1)
+  (['fragment] 2)
+  (['dest_opts] 3)
+  (['mobility] 4)
+  (['ipv6] 7)
+  ([`#(ext ,n)] n))
+
+;; UDP NHC, checksum always inline (c = 0).
+(defun enc_udp_ports
+  ([s d] (when (=:= (band s #xfff0) #xf0b0) (=:= (band d #xfff0) #xf0b0))
+   (binary (#b11110 (size 5)) (0 (size 1)) (3 (size 2))
+           ((band s 15) (size 4)) ((band d 15) (size 4))))
+  ([s d] (when (=:= (band d #xff00) #xf000))
+   (binary (#b11110 (size 5)) (0 (size 1)) (1 (size 2))
+           (s (size 16)) ((band d #xff))))
+  ([s d] (when (=:= (band s #xff00) #xf000))
+   (binary (#b11110 (size 5)) (0 (size 1)) (2 (size 2))
+           ((band s #xff)) (d (size 16))))
+  ([s d]
+   (binary (#b11110 (size 5)) (0 (size 1)) (0 (size 2))
+           (s (size 16)) (d (size 16)))))
