@@ -44,13 +44,17 @@ detail.
 | `{ok, X}` (pattern or value) | `` `#(ok ,x) `` |
 | `f(X) when is_binary(X) -> …` | `([x] (when (is_binary x)) …)` |
 | `[H \| T]` | `(cons h t)` |
+| `#{type := T}` in a pattern / `#{type => T}` as a value | `(map 'type t)`, both ways |
+| `try … catch error:_ -> … end` | `(try … (catch (`` `#(error ,_ ,_) `` …)))` |
+| `A bor B bor C`, `X bsl 3` | `(bor a b c)`, `(bsl x 3)` |
+| `<<Fcf:16/little>>` | `(binary (fcf (size 16) little))` |
 
 ## Plan: one step per group of modules, bottom-up along the data path
 
 | Step | Modules | Lines (Erlang) | State |
 |---|---|---|---|
 | 1 | `slip_codec`, `slip_cmd`: SLIP framing and slip-radio commands | 130 | ✅ copied |
-| 2 | `mac154`: 802.15.4 frames | 153 | |
+| 2 | `mac154`: 802.15.4 frames | 153 | ✅ copied |
 | 3 | `lowpan`: 6LoWPAN (IPHC, NHC) | 383 | |
 | 4 | `udp`, `icmpv6` | 510 | |
 | 5 | `trickle`, `rpl_srh`, `rpl_root`: RPL, pure logic | 463 | |
@@ -95,3 +99,40 @@ flowchart LR
 
 In the Erlang, look at `slip_codec.erl` for the types (`state()` is
 opaque: only `new/0` and `decode/2` touch it).
+
+## Step 2: 802.15.4, the radio frame
+
+Every `#(frame Frame)` from `slip_cmd` is an 802.15.4 MAC frame:
+a 16-bit frame control field, a sequence number, up to two PAN ids and
+two addresses, then the payload (6LoWPAN, step 3).
+
+```mermaid
+flowchart TB
+    IN["#(frame bin) from slip_cmd"] --> DEC["mac154:decode/1"]
+    DEC --> FCF["frame control field (16 bits, little-endian)<br/>type, security, pending, ack_req, pan_comp,<br/>dst mode, version, src mode"]
+    FCF --> DP["dst PAN<br/>(if dst mode ≠ 0)"] --> DA["dst addr<br/>none / short / long"]
+    DA --> SP["src PAN<br/>(only if not pan_comp)"] --> SA["src addr"]
+    SA --> PL["payload → lowpan (step 3)"]
+    DEC -. "reserved mode 1 or short frame" .-> ERR["#(error malformed)"]
+
+    MAP["a frame map"] --> ENC["mac154:encode/1<br/>the same fields, in the same order"] --> OUT["bin for slip_cmd #(send …)"]
+```
+
+**Reading guide**
+
+1. The module docstring is the frame map: read it first, it is what both
+   directions are about.
+2. `do_decode/1` is one `let*`: each binding takes a piece off the front
+   of the binary and hands the rest to the next (`rest0` → `rest1` →
+   `rest2` → `rest3` → `payload`). The only rule in it is
+   `src-pan-here`: the source PAN is in the frame only when there is a
+   source address and the PAN is not "compressed" (the same as the
+   destination's).
+3. `encode/1` is the same fields the other way: build the frame control
+   field with `bor`/`bsl`, then one `binary` with the pieces in order.
+4. The small tables at the end (`pan`, `addr`, `mode`, `type_atom`,
+   `type_num`, `bit`) are each one clause per case. `addr` has no clause
+   for mode 1 on purpose: the match fails, and `decode/1`'s `try` turns
+   that into `#(error malformed)`.
+
+In the Erlang, `mac154.erl` has the `frame()` and `addr()` types.
