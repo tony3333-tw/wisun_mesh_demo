@@ -48,6 +48,10 @@ detail.
 | `try … catch error:_ -> … end` | `(try … (catch (`` `#(error ,_ ,_) `` …)))` |
 | `A bor B bor C`, `X bsl 3` | `(bor a b c)`, `(bsl x 3)` |
 | `<<Fcf:16/little>>` | `(binary (fcf (size 16) little))` |
+| `<<2#011:3, TF:2, R/binary>>` | `(binary (#b011 (size 3)) (tf (size 2)) (r binary))` |
+| `<<A:16/binary, R/binary>>` | `(binary (a binary (size 16)) (r binary))` |
+| `<<Len, Data:Len/binary, R/binary>> = R1` | `((binary len (data binary (size len)) (r binary)) r1)` in a `let*` |
+| `P = <<...>>` in a clause head | `(= (binary ...) p)` |
 
 ## Plan: one step per group of modules, bottom-up along the data path
 
@@ -55,7 +59,7 @@ detail.
 |---|---|---|---|
 | 1 | `slip_codec`, `slip_cmd`: SLIP framing and slip-radio commands | 130 | ✅ copied |
 | 2 | `mac154`: 802.15.4 frames | 153 | ✅ copied |
-| 3 | `lowpan`: 6LoWPAN (IPHC, NHC) | 383 | |
+| 3 | `lowpan`: 6LoWPAN (IPHC, NHC) | 383 | 3a decoding ✅ copied; 3b encoding next |
 | 4 | `udp`, `icmpv6` | 510 | |
 | 5 | `trickle`, `rpl_srh`, `rpl_root`: RPL, pure logic | 463 | |
 | 6 | `br_tx`, `slip_link`, `br_radio`, `br_udp`: the processes | 369 | |
@@ -136,3 +140,49 @@ flowchart TB
    that into `#(error malformed)`.
 
 In the Erlang, `mac154.erl` has the `frame()` and `addr()` types.
+
+## Step 3a: 6LoWPAN, decoding
+
+The 802.15.4 payload is a compressed IPv6 packet. IPHC leaves out every
+field the receiver can work out (link-local prefix, addresses made from
+the MAC addresses, common hop limits), and NHC does the same for the
+extension headers and UDP. `decode` puts the full IPv6 header back.
+
+```mermaid
+flowchart TB
+    IN["802.15.4 payload<br/>+ MAC src / dst from mac154"] --> D{"dispatch 011?"}
+    D -- "no" --> E1["#(error #(unsupported_dispatch d))"]
+    D -- "yes" --> F["IPHC: 2 bytes of flags<br/>TF NH HLIM · CID SAC SAM · M DAC DAM"]
+    F --> C1["cid: context ids (inline if CID = 1)"]
+    C1 --> C2["tf: traffic class + flow label"]
+    C2 --> C3["inline_nh: next header, or 'compressed"]
+    C3 --> C4["hlim: hop limit (inline, or 1 / 64 / 255)"]
+    C4 --> C5["src_addr: inline, ::, or prefix + IID<br/>(IID from the MAC if elided)"]
+    C5 --> C6["dst_addr: unicast as src,<br/>or compressed multicast ff02::XX etc."]
+    C6 --> N{"next header compressed?"}
+    N -- "extension NHC 1110" --> X["#(name raw) onto ext, loop"]
+    X --> N
+    N -- "UDP NHC 11110" --> U["ports + checksum →<br/>rebuilt 8-byte UDP header + data<br/>next_header 17 → udp (step 4)"]
+    N -- "no: a plain next header byte" --> P["payload as is<br/>(e.g. ICMPv6 58 → icmpv6, step 4)"]
+```
+
+**Reading guide**
+
+1. `iphc/4` is the whole decoder: the clause head unpacks the two flag
+   bytes bit by bit, then one `let*` takes the inline fields off the
+   front in the order RFC 6282 puts them (`r0` … `r6`). Each helper
+   gets its flag and returns `#(value rest)`.
+2. The flags decide each helper's clause. `hlim` is the plainest
+   example: 0 means "inline byte", 1/2/3 mean "1, 64, 255, nothing
+   inline".
+3. Addresses are where the compression pays off. `src_addr` and
+   `dst_addr` pick the case from their flags; `unicast` builds
+   prefix + interface id, and `iid` makes the interface id from the MAC
+   address when nothing is inline (flipping the U/L bit, which is why
+   MAC `00:02:…` becomes address `…:202:…`).
+4. `nhc/3` loops over compressed extension headers, collecting them raw
+   in `acc`, until it reaches UDP NHC (rebuilt into a plain UDP header,
+   so step 4's `udp` sees a normal datagram) or a plain next header.
+5. Errors: a missing clause, `(error 'reserved)` and
+   `(error 'udp_checksum_elided)` all end in `decode/4`'s `try` as
+   `#(error malformed)`.
