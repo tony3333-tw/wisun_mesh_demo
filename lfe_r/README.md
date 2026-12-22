@@ -15,6 +15,19 @@ record it is.
 - **Records shared between modules** are in `wisun_mesh/include/`, one
   file per owning module (as `wisun_store.hrl` in the real code).
 
+## When a record, when a map
+
+A **record** for a thing with fixed, named fields: a frame, a packet, a
+datagram. The include file lists every field once, with its default and
+a comment, and every pattern says which record it is.
+
+A **map** stays where the data is a lookup table whose keys are not
+known in advance: `lowpan`'s contexts (context id → prefix, as many as
+the network uses) stay a map in `lfe_r/` too.
+
+Small tagged tuples stay tuples: an address is `#(short a)` or
+`#(long a)`, a result is `#(ok x)`.
+
 ## Map → record
 
 | `lfe/` (map) | `lfe_r/` (record) |
@@ -29,7 +42,7 @@ record it is.
 
 | Step | Module | Record(s) | State |
 |---|---|---|---|
-| 2 | `mac154` | `frame` | ✅ sample |
-| 3 | `lowpan` | `packet` | |
-| 4a | `udp` | `datagram` | |
+| 2 | `mac154` | `frame` | ✅ |
+| 3 | `lowpan` | `packet` (contexts stay a map) | ✅ |
+| 4a | `udp` | `datagram`; `checksum_ok/1` takes a `packet` | ✅ |
 | 4b, 4c | `icmpv6` | `icmp`, one record per message body, one per RPL option | |
