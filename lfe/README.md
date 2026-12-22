@@ -53,6 +53,8 @@ detail.
 | `<<Len, Data:Len/binary, R/binary>> = R1` | `((binary len (data binary (size len)) (r binary)) r1)` in a `let*` |
 | `P = <<...>>` in a clause head | `(= (binary ...) p)` |
 | `case Test of true -> A; false -> B end` | `(if test a b)` |
+| `when X =:= 128; X =:= 129` (either guard) | `(when (orelse (=:= x 128) (=:= x 129)))` |
+| `error(malformed)` | `(error 'malformed)` |
 | `[N \|\| {N, P} <- L, P =:= X]` | `(lc ((<- `` `#(,n ,p) `` (when (=:= p x)) l)) n)` |
 
 ## Plan: one step per group of modules, bottom-up along the data path
@@ -62,7 +64,7 @@ detail.
 | 1 | `slip_codec`, `slip_cmd`: SLIP framing and slip-radio commands | 130 | ✅ copied |
 | 2 | `mac154`: 802.15.4 frames | 153 | ✅ copied |
 | 3 | `lowpan`: 6LoWPAN (IPHC, NHC) | 383 | ✅ copied (3a decoding, 3b encoding) |
-| 4 | `udp`, `icmpv6` | 510 | 4a `udp` ✅ copied; 4b `icmpv6` next |
+| 4 | `udp`, `icmpv6` | 510 | 4a `udp` ✅; 4b `icmpv6` decoding ✅; 4c `icmpv6` encoding next |
 | 5 | `trickle`, `rpl_srh`, `rpl_root`: RPL, pure logic | 463 | |
 | 6 | `br_tx`, `slip_link`, `br_radio`, `br_udp`: the processes | 369 | |
 | 7 | `node_registry`, `rpl_root_server` | 479 | |
@@ -263,3 +265,51 @@ flowchart LR
    the next hop. `icmpv6:final_dst/1` (step 4b) finds the real one.
 4. `ones_sum` and `fold` are the internet checksum: add 16-bit words,
    then fold the carries back in until the sum fits in 16 bits.
+
+## Step 4b: ICMPv6 and RPL messages, decoding
+
+A packet with `next_header` 58 is ICMPv6. Besides ping (echo), this is
+where RPL lives: type 155 carries the four RPL control messages, and
+their options carry the routing details.
+
+```mermaid
+flowchart TB
+    IN["lowpan packet, next_header 58"] --> D["icmpv6:decode/1<br/>type · code · checksum · body"]
+    D --> B{"body/3: type and code"}
+    B -- "128 / 129" --> E["echo request / reply<br/>id, seq, data"]
+    B -- "155, 0" --> DIS["DIS: a node asks for a DIO"]
+    B -- "155, 1" --> DIO["DIO: the root announces the DODAG<br/>instance, version, rank, mode, dodag_id"]
+    B -- "155, 2" --> DAO["DAO: a node reports its parent<br/>(K = wants an ACK, D = dodag_id inline)"]
+    B -- "155, 3" --> ACK["DAO-ACK: the root's answer"]
+    B -- "anything else" --> O["other: body kept raw"]
+    DIS & DIO & DAO & ACK --> OPT["options/1: type-length-value list"]
+    OPT --> O4["4 dodag_config<br/>(trickle and lifetime settings)"]
+    OPT --> O5["5 target: the node's address"]
+    OPT --> O6["6 transit: path lifetime + parent<br/>(non-storing mode)"]
+    OPT --> O8["8 prefix_info: fd00::/64"]
+```
+
+**What each message means in our mesh**
+
+| Message | From → to | Says |
+|---|---|---|
+| DIO | root → all (ff02::1a) | "here is the DODAG, its id is fd00::201:1:1:1, my rank is …" |
+| DIS | node → all | "I have no DODAG yet, please send a DIO" |
+| DAO | node → root | "my target is my address, my parent is …, keep this route for …" (target + transit) |
+| DAO-ACK | root → node | "got it", status 0 |
+
+**Reading guide**
+
+1. `body/3` is a table: one clause per (type, code), each with the
+   message's fixed fields in its binary pattern. The last three clauses
+   catch messages too short for their fields (an error, so `decode/1`
+   returns `#(error malformed)`) and everything else (kept raw).
+2. The DIO clause is the longest pattern; read it next to RFC 6550's
+   figure 14: `rank` 16 bits, then G, a zero bit, MOP 3 bits, Prf 3 bits.
+3. DAO and DAO-ACK share `dodag_id/2`: the D flag decides whether 16
+   bytes of DODAG id follow.
+4. `options/1` walks the type-length-value list; Pad1 is the special
+   case with no length byte. `option/2` has one clause per option type
+   we read, and keeps any other as `#(type raw-value)`.
+5. In non-storing mode (ours), the transit option carries the parent's
+   address: that is how the root learns the tree, node by node.
