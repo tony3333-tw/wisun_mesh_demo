@@ -56,6 +56,8 @@ detail.
 | `when X =:= 128; X =:= 129` (either guard) | `(when (orelse (=:= x 128) (=:= x 129)))` |
 | `error(malformed)` | `(error 'malformed)` |
 | `T#{i := X}` (update a map) | `(map-update t 'i x)` |
+| `St#{a := 1, b := 2}` | `(map-update st 'a 1 'b 2)` |
+| `fun(K, V) -> … end` | `(lambda (k v) …)` |
 | `lists:min([15 \| L])` | `(lists:min (cons 15 l))` |
 | `[N \|\| {N, P} <- L, P =:= X]` | `(lc ((<- `` `#(,n ,p) `` (when (=:= p x)) l)) n)` |
 
@@ -67,7 +69,7 @@ detail.
 | 2 | `mac154`: 802.15.4 frames | 153 | ✅ copied |
 | 3 | `lowpan`: 6LoWPAN (IPHC, NHC) | 383 | ✅ copied (3a decoding, 3b encoding) |
 | 4 | `udp`, `icmpv6` | 510 | ✅ copied (4a `udp`, 4b and 4c `icmpv6`) |
-| 5 | `trickle`, `rpl_srh`, `rpl_root`: RPL, pure logic | 463 | 5a `trickle`, `rpl_srh` ✅; 5b `rpl_root` next |
+| 5 | `trickle`, `rpl_srh`, `rpl_root`: RPL, pure logic | 463 | 5a ✅; 5b `rpl_root` state and restart ✅; 5c received packets next |
 | 6 | `br_tx`, `slip_link`, `br_radio`, `br_udp`: the processes | 369 | |
 | 7 | `node_registry`, `rpl_root_server` | 479 | |
 | 8 | `wisun_mqtt`, `wisun_mesh_app`, `wisun_mesh_sup` | 377 | |
@@ -418,3 +420,61 @@ it to 4.1 s. With redundancy k = 0 the root never skips a DIO.
    headers must be.
 4. `hops/2` is the reverse: from the IPv6 destination and the header, the
    whole path back, filling the elided bytes from the destination.
+
+## Step 5b: the RPL root, state and restart
+
+`rpl_root` is the root's decisions as pure functions: the state goes in,
+a new state (and packets to send) come out. The server around it
+(step 7) owns the timer and the radio. Step 5b is the state itself and
+what happens when the root starts.
+
+```mermaid
+sequenceDiagram
+    participant R as rpl_root (via its server)
+    participant N as nodes still in the old DODAG
+
+    Note over R: new/2: version 240, rank 128,<br/>dodag_id fd00:: + IID from the radio's MAC
+    R->>R: listen/1 (listening = true)
+    R->>N: dis_packet/1: multicast DIS to ff02::1a
+    N-->>R: DIOs with the version they still hold
+    Note over R: (step 5c) handle_dio notes the highest version in heard
+    R->>R: start/1
+    alt nothing heard (a new network)
+        Note over R: keep version 240
+    else nodes on our version or newer
+        Note over R: version = lollipop_inc(the newer of the two)<br/>dtsn = 240: a global repair
+    end
+    R->>N: DIOs (trickle) with the new version
+    N-->>R: every node rejoins and sends a fresh DAO
+```
+
+**The restart with our numbers**
+
+| Situation | ours | heard | start/1 gives |
+|---|---|---|---|
+| first start, empty network | 240 | undefined | 240 (unchanged) |
+| restart, nodes still on the old DODAG | 240 | 240 | 241 |
+| restart again, nodes on 241 | 240 | 241 | 242 (one past the newer) |
+| version 255 goes up | 255 | | 0: from here it goes round 0 … 127 |
+
+This is why every live run so far showed the nodes rejoining quickly
+after a root restart: they see a newer version and treat it as a new
+DODAG.
+
+**Lollipop counters.** Values 128 … 255 are the "stick": a counter starts
+at 240 and counts up once after a (re)start; at 255 it falls into the
+"candy", the circle 0 … 127, and goes round. `lollipop_greater` compares
+two values with that in mind (a window of 16), the same way as
+Contiki-NG's `rpl_lollipop_greater_than`.
+
+**Reading guide**
+
+1. The module docstring lists the state's fields; `new/2` fills them,
+   with the same values as Contiki-NG's native border router (rank 128,
+   MOP 1 non-storing, trickle 2^12 ms × 2^8, route lifetime 30 × 60 s
+   unless the options say otherwise, as in `start(#{default_lifetime => 3})`).
+2. `listen`, `dis_packet` and `start` are the restart, in that order.
+   `start` has two clauses: nothing heard, or something heard; in the
+   second, two `if`s decide whether to move the version and from which
+   base.
+3. `dio_to`, `packet` and `iid` are used here but defined in step 5c.
