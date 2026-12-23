@@ -1,0 +1,20 @@
+---
+config:
+  theme: neutral
+  flowchart:
+    curve: basis
+  themeVariables:
+    fontFamily: "Noto Sans CJK TC, Noto Sans, sans-serif"
+    fontSize: "16px"
+---
+flowchart TB
+    A["payload from lowpan<br/>(next_header 58)"] --> S1["do_decode:<br/>type 155 · code 2 · checksum · rest"]
+    S1 --> S2["body(155, 2, rest)<br/>instance 0 · K 1 · D 0 · flags 0 · seq N"]
+    S2 --> S3["dodag_id(0, rest)<br/>D = 0 → undefined, nothing taken"]
+    S3 --> S4["options(rest): first option<br/>type 5, length 18"]
+    S4 --> S5["option(5, …) → target<br/>prefix_len 128<br/>prefix fd00::204:4:4:4  (who I am)"]
+    S5 --> S6["options: next option<br/>type 6, length 20"]
+    S6 --> S7["option(6, …) → transit<br/>path_lifetime 3<br/>parent fd00::203:3:3:3  (my parent)"]
+    S7 --> S8["options(#b()) → () : done"]
+    S8 --> R["msg: kind dao,<br/>body = dao with options (target, transit)"]
+    R --> N["→ rpl_root (step 5c) learns:<br/>204's parent is 203, for 3 × 60 s"]

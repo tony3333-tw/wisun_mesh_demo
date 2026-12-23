@@ -1,0 +1,24 @@
+---
+config:
+  theme: neutral
+  flowchart:
+    curve: basis
+  themeVariables:
+    fontFamily: "Noto Sans CJK TC, Noto Sans, sans-serif"
+    fontSize: "16px"
+---
+flowchart TB
+    COOJA["Cooja: mote 1 (slip-radio)<br/>Serial Socket, TCP 60001"] --> SL["slip_link / br_radio<br/>slip_codec: frames · slip_cmd: ?M !S !R"]
+    SL --> MAC["mac154<br/>802.15.4 frame"]
+    MAC --> LP["lowpan<br/>6LoWPAN → IPv6 packet"]
+    LP --> NH{"next header?"}
+    NH -- "58" --> IC["icmpv6<br/>DIS · DIO · DAO · DAO-ACK"]
+    NH -- "17" --> UDP["udp<br/>the motes' hello N"]
+    IC --> ROOT["rpl_root (+ rpl_root_server)<br/>routes, version, trickle"]
+    UDP --> BRU["br_udp"]
+    ROOT -- "source route down<br/>(rpl_srh)" --> LP
+    BRU --> MQ["wisun_mqtt<br/>wisun/rx · wisun/node · wisun/status"]
+    MQ --> MOS["Mosquitto :1883"]
+    MOS --> ST["wisun_store<br/>Mnesia + Yaws page :18000"]
+    ST -- "wisun/tx" --> MOS
+    MOS -- "wisun/tx" --> MQ

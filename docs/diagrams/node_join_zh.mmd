@@ -1,0 +1,19 @@
+---
+config:
+  theme: neutral
+  flowchart:
+    curve: basis
+    htmlLabels: true
+  themeVariables:
+    fontFamily: "Noto Sans CJK TC, Noto Sans, sans-serif"
+    fontSize: "16px"
+---
+flowchart TB
+    A["節點 4 開機"] --> B{"收到 DIO 了嗎？"}
+    B -- "還沒" --> C["送出 DIS<br/>請 root 回 DIO"]
+    C --> B
+    B -- "收到了" --> D["選 node 3 當 parent"]
+    D --> E["送出 DAO 給 root<br/>target fd00::204:4:4:4<br/>parent fd00::203:3:3:3"]
+    E --> F["root 記下路由<br/>204 → 203，保留 3 × 60 秒"]
+    F --> G["root 回 DAO-ACK"]
+    G --> H(["節點 4 加入網路 ✅"])

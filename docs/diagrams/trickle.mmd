@@ -1,0 +1,17 @@
+---
+config:
+  theme: neutral
+  flowchart:
+    curve: basis
+  themeVariables:
+    fontFamily: "Noto Sans CJK TC, Noto Sans, sans-serif"
+    fontSize: "16px"
+---
+flowchart TB
+    N["new(4096, 8)<br/>imin = 4096 ms<br/>imax = 4096 × 2^8 ms ≈ 17.5 min"] --> I["interval: i ms"]
+    I --> F["fire_at(t, u)<br/>send the DIO at a random moment<br/>in [i/2, i)"]
+    F --> W["wait until the end of the interval"]
+    W --> X["next(t)<br/>i = min(2 × i, imax)"]
+    X --> I
+    R["reset(t)<br/>a multicast DIS arrived"] --> B["i = imin (4.1 s again)"]
+    B --> I

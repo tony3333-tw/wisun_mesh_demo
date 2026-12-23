@@ -1,0 +1,18 @@
+---
+config:
+  theme: neutral
+  flowchart:
+    curve: basis
+  themeVariables:
+    fontFamily: "Noto Sans CJK TC, Noto Sans, sans-serif"
+    fontSize: "16px"
+---
+flowchart TB
+    P["path below the root<br/>(node 2, node 3, node 4)"] --> E["rpl_srh:encode/1"]
+    E --> C["cmpr = bytes all hops share<br/>with node 4: 9 (at most 15)"]
+    C --> D["IPv6 destination<br/>= the first hop, node 2"]
+    C --> H["routing header:<br/>node 3, node 4,<br/>each cut to its last 16 − 9 = 7 bytes"]
+    H --> PAD["pad to a multiple of 8 bytes"]
+    D --> HO["rpl_srh:hops/2<br/>(the reverse)"]
+    PAD --> HO
+    HO --> BACK["(node 2, node 3, node 4) again:<br/>the first 9 bytes come from node 2's address"]

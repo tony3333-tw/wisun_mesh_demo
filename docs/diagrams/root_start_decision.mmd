@@ -1,0 +1,20 @@
+---
+config:
+  theme: neutral
+  flowchart:
+    curve: basis
+  themeVariables:
+    fontFamily: "Noto Sans CJK TC, Noto Sans, sans-serif"
+    fontSize: "16px"
+---
+flowchart TB
+    S["start(state)"] --> H{"heard?"}
+    H -- "undefined<br/>(nothing heard)" --> K1["listening = false<br/>version stays"]
+    H -- "a version" --> G{"ours newer<br/>than heard?"}
+    G -- "yes" --> K2["listening = false<br/>version stays"]
+    G -- "no" --> BASE{"heard newer<br/>than ours?"}
+    BASE -- "yes" --> B1["base = heard"]
+    BASE -- "no (equal)" --> B2["base = ours"]
+    B1 --> INC["version = lollipop_inc(base)<br/>dtsn = 240"]
+    B2 --> INC
+    INC --> EX["examples:<br/>240 / 240 → 241<br/>240 / 241 → 242"]

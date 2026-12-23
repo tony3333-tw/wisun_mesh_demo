@@ -1,0 +1,20 @@
+---
+config:
+  theme: neutral
+  flowchart:
+    curve: basis
+  themeVariables:
+    fontFamily: "Noto Sans CJK TC, Noto Sans, sans-serif"
+    fontSize: "16px"
+---
+flowchart TB
+    OK["checksum_ok/1<br/>a received packet"] --> FD["final_dst/1"]
+    FD --> Q{"routing header with<br/>segments left?"}
+    Q -- "yes" --> SL["srh_last/2<br/>last address of the source route"]
+    Q -- "no" --> DST["the IPv6 dst"]
+    SL --> PH["pseudo header:<br/>src · final dst · length · 58"]
+    DST --> PH
+    PH --> SUM["ones_sum/1 → fold/1"]
+    SUM --> R{"= #xffff ?"}
+    R -- "yes" --> T["true"]
+    R -- "no" --> F["false"]

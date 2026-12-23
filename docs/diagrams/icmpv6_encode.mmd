@@ -1,0 +1,18 @@
+---
+config:
+  theme: neutral
+  flowchart:
+    curve: basis
+  themeVariables:
+    fontFamily: "Noto Sans CJK TC, Noto Sans, sans-serif"
+    fontSize: "16px"
+---
+flowchart TB
+    E3["encode/3 src dst msg"] --> E1["encode/1<br/>checksum field = 0"]
+    E1 --> EB["enc_body/2<br/>mirror of body/3"]
+    EB --> EDID["enc_dodag_id/1"]
+    EB --> EOS["enc_options/1"]
+    EOS --> EO["enc_option/1<br/>mirror of option/2"]
+    EO --> TLV["tlv/2<br/>type · length · value"]
+    E1 --> CS["checksum/3<br/>over the zero-checksum bytes"]
+    CS --> PUT["encode/3 puts the value<br/>into bytes 3-4"]

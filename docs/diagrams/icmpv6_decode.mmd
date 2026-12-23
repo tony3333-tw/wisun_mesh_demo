@@ -1,0 +1,28 @@
+---
+config:
+  theme: neutral
+  flowchart:
+    curve: basis
+  themeVariables:
+    fontFamily: "Noto Sans CJK TC, Noto Sans, sans-serif"
+    fontSize: "16px"
+---
+flowchart TB
+    D["decode/1<br/>try … catch → #(error malformed)"] --> DD["do_decode/1<br/>type · code · checksum · rest"]
+    DD --> B{"body/3<br/>type + code?"}
+    B -- "128 / 129" --> BE["echo<br/>id seq data"]
+    B -- "155, 0" --> BDIS["DIS<br/>flags"]
+    B -- "155, 1" --> BDIO["DIO<br/>instance version rank<br/>G MOP Prf dtsn dodag_id"]
+    B -- "155, 2" --> BDAO["DAO<br/>instance K D flags seq"]
+    B -- "155, 3" --> BACK["DAO-ACK<br/>instance D seq status"]
+    B -- "other" --> BO["other<br/>raw bytes"]
+    BDAO --> DID["dodag_id/2<br/>D = 1: 16 bytes<br/>D = 0: undefined"]
+    BACK --> DID
+    BDIS --> OPTS["options/1<br/>walk type · length · value"]
+    BDIO --> OPTS
+    DID --> OPTS
+    OPTS --> OPT{"option/2<br/>option type?"}
+    OPT -- "4" --> O4["dodag_config"]
+    OPT -- "5" --> O5["target"]
+    OPT -- "6" --> O6["transit<br/>parent/1"]
+    OPT -- "8" --> O8["prefix_info"]
