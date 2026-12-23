@@ -28,6 +28,14 @@ the network uses) stay a map in `lfe_r/` too.
 Small tagged tuples stay tuples: an address is `#(short a)` or
 `#(long a)`, a result is `#(ok x)`.
 
+A record **is** a tagged tuple: `(make-transit …)` is a tuple whose
+first element is `transit`. So where the map version writes an RPL
+option as `#(transit map)`, the record version writes just the
+`transit` record, and `enc_option` matches `(match-transit …)`
+directly. The field comments in `include/icmpv6.lfe` also carry what
+the values mean in our mesh (MOP 1 = non-storing, a transit path
+lifetime of 0 = remove the route, and so on).
+
 ## Map → record
 
 | `lfe/` (map) | `lfe_r/` (record) |
@@ -45,4 +53,4 @@ Small tagged tuples stay tuples: an address is `#(short a)` or
 | 2 | `mac154` | `frame` | ✅ |
 | 3 | `lowpan` | `packet` (contexts stay a map) | ✅ |
 | 4a | `udp` | `datagram`; `checksum_ok/1` takes a `packet` | ✅ |
-| 4b, 4c | `icmpv6` | `icmp`, one record per message body, one per RPL option | |
+| 4b, 4c | `icmpv6` | `icmp`; bodies `echo` `dis` `dio` `dao` `dao_ack`; options `dodag_config` `target` `transit` `prefix_info` | ✅ |
