@@ -55,6 +55,8 @@ detail.
 | `case Test of true -> A; false -> B end` | `(if test a b)` |
 | `when X =:= 128; X =:= 129` (either guard) | `(when (orelse (=:= x 128) (=:= x 129)))` |
 | `error(malformed)` | `(error 'malformed)` |
+| `T#{i := X}` (update a map) | `(map-update t 'i x)` |
+| `lists:min([15 \| L])` | `(lists:min (cons 15 l))` |
 | `[N \|\| {N, P} <- L, P =:= X]` | `(lc ((<- `` `#(,n ,p) `` (when (=:= p x)) l)) n)` |
 
 ## Plan: one step per group of modules, bottom-up along the data path
@@ -65,7 +67,7 @@ detail.
 | 2 | `mac154`: 802.15.4 frames | 153 | ✅ copied |
 | 3 | `lowpan`: 6LoWPAN (IPHC, NHC) | 383 | ✅ copied (3a decoding, 3b encoding) |
 | 4 | `udp`, `icmpv6` | 510 | ✅ copied (4a `udp`, 4b and 4c `icmpv6`) |
-| 5 | `trickle`, `rpl_srh`, `rpl_root`: RPL, pure logic | 463 | |
+| 5 | `trickle`, `rpl_srh`, `rpl_root`: RPL, pure logic | 463 | 5a `trickle`, `rpl_srh` ✅; 5b `rpl_root` next |
 | 6 | `br_tx`, `slip_link`, `br_radio`, `br_udp`: the processes | 369 | |
 | 7 | `node_registry`, `rpl_root_server` | 479 | |
 | 8 | `wisun_mqtt`, `wisun_mesh_app`, `wisun_mesh_sup` | 377 | |
@@ -362,3 +364,57 @@ the IPv6 destination in front of them, and gets `fd00::204:4:4:4` back.
    checksum over it, and puts the value in.
 3. `final_dst` and `srh_last` are the only place in the stack that has
    to look inside the routing header; `rpl_srh` (step 5) builds it.
+
+## Step 5a: the trickle timer and the source route
+
+Two small pure modules the root uses all the time: `trickle` decides
+**when** to send the next DIO, `rpl_srh` builds the **source route**
+that gets a packet from the root down to a node.
+
+```mermaid
+flowchart LR
+    subgraph T["trickle: when to send a DIO"]
+        N["new(imin, doublings)"] --> I["interval i"]
+        I --> F["fire_at: send at a random<br/>moment in [i/2, i)"]
+        F --> X["next: i × 2, up to imax"]
+        X --> I
+        R["reset: back to imin<br/>(a multicast DIS)"] --> I
+    end
+    subgraph S["rpl_srh: the route down"]
+        P["path (2 3 4)"] --> E["encode/1"]
+        E --> D["IPv6 dst = node 2"]
+        E --> H["routing header:<br/>3, 4 (compressed)"]
+        H --> HO["hops/2: back to (2 3 4)"]
+    end
+```
+
+**Trickle with our numbers.** The root starts with
+`(trickle:new 4096 8)`: imin = 2^12 ms, 8 doublings, so
+imax = 4096 × 2^8 = 1 048 576 ms, about 17.5 minutes.
+
+| Interval | i | The DIO goes out between |
+|---|---|---|
+| 1st | 4.1 s | 2.0 s and 4.1 s |
+| 2nd | 8.2 s | 4.1 s and 8.2 s into it |
+| 3rd | 16.4 s | 8.2 s and 16.4 s into it |
+| … | doubling each time | |
+| 9th and after | 1048.6 s (≈ 17.5 min) | stays there |
+
+So a freshly started root sends DIOs often (the mesh forms in the first
+minute), then less and less often, until a DIS from a new node resets
+it to 4.1 s. With redundancy k = 0 the root never skips a DIO.
+
+**Reading guide**
+
+1. `trickle` is five one-clause functions on a three-field timer; the
+   caller (the root server, step 7) keeps the clock and the random
+   number, so these stay pure and easy to test.
+2. `rpl_srh:encode/1` takes the path below the root, e.g. node 2, 3, 4.
+   The first hop becomes the IPv6 destination; the rest go into the
+   header, each cut to its last (16 − cmpr) bytes. `cmpr` is how many
+   leading bytes all hops share with the destination (9 for ours, as in
+   step 4c's example), at most 15.
+3. `pad` makes the header a multiple of 8 bytes, as IPv6 extension
+   headers must be.
+4. `hops/2` is the reverse: from the IPv6 destination and the header, the
+   whole path back, filling the elided bytes from the destination.

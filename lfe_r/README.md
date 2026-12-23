@@ -54,3 +54,4 @@ lifetime of 0 = remove the route, and so on).
 | 3 | `lowpan` | `packet` (contexts stay a map) | ✅ |
 | 4a | `udp` | `datagram`; `checksum_ok/1` takes a `packet` | ✅ |
 | 4b, 4c | `icmpv6` | `icmp`; bodies `echo` `dis` `dio` `dao` `dao_ack`; options `dodag_config` `target` `transit` `prefix_info` | ✅ |
+| 5a | `trickle` | `trickle` (`rpl_srh` has no map: read it in `lfe/`) | ✅ |
